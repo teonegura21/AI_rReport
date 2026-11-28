@@ -126,7 +126,7 @@ A judge asked whether a fact is in an article should not read the whole article 
 
 The target is built twice (`cmake/RrFuzzing.cmake`):
 - **Replay, on every push.** `rr_text_fuzz_replay` runs the committed corpus (`tests/fuzz/corpus/text/`) under CTest, as `fuzz.text`, in every build-test job: GCC, Clang with ASan and UBSan, and TSan.
-- **Search, Clang only.** With `RR_FUZZ=ON` (preset `fuzz`), `rr_text_fuzzer` is linked with libFuzzer and searches by coverage. CI runs it for two minutes per push (job `fuzz`) and uploads any input that breaks an invariant.
+- **Search, Clang only.** With `RR_FUZZ=ON` (preset `fuzz`), `rr_text_fuzzer` is linked with libFuzzer and searches by coverage. CI runs it for 90 seconds per push (job `fuzz`, with every other target) and uploads any input that breaks an invariant.
 
 An input that broke an invariant joins the corpus once fixed (`regression-*.bin`), so every later push replays it. To fuzz longer:
 

@@ -5,9 +5,9 @@
 #   build-test  GCC debug; Clang + ASan/UBSan; Clang + TSan — all tests green
 #   tidy        clang-tidy with warnings as errors on every rReport translation unit
 #   fetch       dependencies built from pinned git tags only (proves ADR-0012's fallback)
-#   fuzz        libFuzzer searches each fuzz target (rr_text, the article's markers,
-#               caption files) for inputs that break its invariants, for 90 seconds
-#               each (every build-test job also replays the committed corpora)
+#   fuzz        libFuzzer searches every fuzz target tests/fuzz registers for inputs
+#               that break its invariants, for 90 seconds each (every build-test
+#               job also replays the committed corpora)
 #   scripts     the pod image's entry point (shellcheck, and its tests with fake
 #               tools) and scripts/ (their tests: a fake Hugging Face Hub, the
 #               tiny model's GGUF read back)
@@ -105,14 +105,37 @@ jobs:
       - name: Configure
         run: cmake --preset fuzz
       - name: Build the fuzzers
-        run: cmake --build --preset fuzz --target rr_text_fuzzer rr_markers_fuzzer rr_captions_fuzzer
+        run: cmake --build --preset fuzz --target rr_fuzzers
+      # Every fuzzer the build made, rr_<name>_fuzzer, from its corpus,
+      # tests/fuzz/corpus/<name> (tests/fuzz/CMakeLists.txt holds both to the
+      # name): a target added there is searched here, with nothing to edit.
+      # Each is searched even when one before it broke, so that one run shows
+      # every target that did.
       - name: Fuzz each target
         run: |
-          for target in text markers captions; do
-            mkdir -p fuzz-findings/$target
-            build/fuzz/tests/fuzz/rr_${target}_fuzzer -max_total_time=90 -timeout=10 -rss_limit_mb=2048 \
-              -artifact_prefix=fuzz-findings/$target- fuzz-findings/$target tests/fuzz/corpus/$target
+          shopt -s nullglob
+          fuzzers=(build/fuzz/tests/fuzz/rr_*_fuzzer)
+          if [ "${#fuzzers[@]}" -eq 0 ]; then
+            echo "no fuzzer was built in build/fuzz/tests/fuzz" >&2
+            exit 1
+          fi
+          broken=()
+          for fuzzer in "${fuzzers[@]}"; do
+            name="${fuzzer##*/rr_}"
+            name="${name%_fuzzer}"
+            mkdir -p "fuzz-findings/$name"
+            echo "::group::$name"
+            if ! "$fuzzer" -max_total_time=90 -timeout=10 -rss_limit_mb=2048 \
+                -artifact_prefix="fuzz-findings/$name-" "fuzz-findings/$name" "tests/fuzz/corpus/$name"; then
+              broken+=("$name")
+            fi
+            echo "::endgroup::"
           done
+          if [ "${#broken[@]}" -ne 0 ]; then
+            echo "an invariant broke in: ${broken[*]}" >&2
+            exit 1
+          fi
+          echo "searched, none broken: ${fuzzers[*]##*/}"
       - name: Keep the inputs that broke an invariant
         if: failure()
         uses: actions/upload-artifact@v4

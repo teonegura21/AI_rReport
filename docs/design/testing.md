@@ -8,7 +8,7 @@ rReport's promise is an article that is faithful to the video: every sentence ac
 |---|---|---|---|
 | L0 static | The shipped prompts and tiers render, are versioned, and are the source tree's; mutation specs still find their code | `tests/unit/prompt`, `tests/unit/reason` (tiers), `scripts/test_mutate.py` | every push |
 | L1 unit | Each module's rules, one by one, with exact expectations | `tests/unit/<module>/`: one GoogleTest binary per module, under GCC and under Clang with ASan and UBSan | every push |
-| L1 fuzz | The invariants of code that reads untrusted input, on any bytes: no crash, no out-of-bounds read, nothing lost | `tests/fuzz/`: each corpus replayed by CTest under every build; libFuzzer searching (`fuzz` preset) | every push: the replay everywhere, two minutes of search |
+| L1 fuzz | The invariants of code that reads untrusted input, on any bytes: no crash, no out-of-bounds read, nothing lost | `tests/fuzz/`: each corpus replayed by CTest under every build; libFuzzer searching (`fuzz` preset) | every push: the replay everywhere, 90 seconds of search a target |
 | L2 component | The real executables together: the runtime with fake engines, the hub's CLI against it; and every threaded module under ThreadSanitizer | `tests/component/`, the `tsan` job | every push |
 | L3 pipeline | Whole jobs without a GPU: every stage, check, repair and escalation, on synthetic videos whose right answers are known, with faults injected | the oracle (below), stage by stage; and whole jobs through the real executables, killed and resumed ([below](#end-to-end-killed-and-resumed)) | every push |
 | L4 live | That the fake engine tells the truth: the runtime against a real llama-server, built for the CPU at the pinned commit, with a tiny model | `tests/live/`, `.github/workflows/nightly.yml` ([runtime.md](runtime.md#the-real-engine-nightly-l4)) | nightly, and when the suite changes |
@@ -81,7 +81,7 @@ rReport's promise is an article that is faithful to the video: every sentence ac
 
 A unit test checks the inputs its author thought of. A fuzz target checks *invariants* on whatever bytes arrive: a captions file in another encoding, a model's broken JSON. It is `LLVMFuzzerTestOneInput()`, which aborts when one breaks (`tests/fuzz/<name>_fuzz.cpp`), and it is built twice (`cmake/RrFuzzing.cmake`):
 - **the replay**, `rr_<name>_fuzz_replay`, runs the committed corpus `tests/fuzz/corpus/<name>/` under CTest (`fuzz.<name>`), in every build-test job: GCC, ASan and UBSan, TSan;
-- **the search**, `rr_<name>_fuzzer`, is linked with libFuzzer when `RR_FUZZ=ON` (preset `fuzz`: Clang, ASan, UBSan, every target instrumented for coverage). The `fuzz` CI job runs each for two minutes and uploads what broke an invariant.
+- **the search**, `rr_<name>_fuzzer`, is linked with libFuzzer when `RR_FUZZ=ON` (preset `fuzz`: Clang, ASan, UBSan, every target instrumented for coverage). `rr_fuzzers` builds them all. The `fuzz` CI job runs each one it built for 90 seconds, from its corpus, and uploads what broke an invariant: it lists no target, so a target is searched from the push that adds it. The corpus is found by the target's name, which is why `rr_add_fuzz_target()` takes no path for it.
 
 An input that broke an invariant joins the corpus once fixed, as `regression-*.bin`, and gets a named unit test, so the rule is stated where readers look.
 
@@ -112,6 +112,7 @@ ctest --preset dev                                   # L0–L2
 ctest --preset dev -L agents                         # one module
 build/dev/tests/unit/agents/rr_agents_tests --gtest_repeat=40 --gtest_shuffle   # flakiness
 ctest --preset dev -L fuzz                           # the fuzz corpora, replayed
+cmake --preset fuzz && cmake --build --preset fuzz --target rr_fuzzers          # every libFuzzer binary, to search with
 python3 -m unittest discover -s scripts -p 'test_*.py'                          # the scripts, and the specs' drift
 scripts/mutate.py tests/mutants/agents.toml          # mutation testing (about 30 minutes)
 ```
