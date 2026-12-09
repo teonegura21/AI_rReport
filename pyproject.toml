@@ -1,0 +1,127 @@
+# Alfred's Python workspace (uv): alfred, the application (alfred/), and
+# alfred-native, the trust layer it calls (native/, C++ through nanobind). One
+# lock holds both. The tools every Python change is held to are pinned here,
+# with their rules:
+#
+#   uv sync --all-packages   the environment; alfred-native is built from native/
+#   uv run ruff check        lint             uv run ruff format --check   formatting
+#   uv run pyright           types, strict    uv run lint-imports          the layers
+#   uv run --directory alfred pytest     alfred's tests (each project names its own)
+#   uv run --directory native pytest     alfred-native's, on the installed wheel
+
+[tool.uv.workspace]
+members = ["alfred", "native"]
+
+[dependency-groups]
+# pytest and hypothesis are pinned again in native/pyproject.toml: keep them equal.
+dev = [
+    "hypothesis==6.170.35",
+    "import-linter==2.17",
+    "pyright==1.1.414",
+    "pytest==9.2.0",
+    "ruff==0.17.6",
+]
+
+# ---- lint and format -------------------------------------------------------
+
+[tool.ruff]
+line-length = 120
+target-version = "py313"
+src = ["alfred/src", "native/python"]
+# rReport's tool scripts keep the style they were written and tested in
+# (unittest, in CI's scripts job); Alfred's own code is held to every rule.
+extend-exclude = ["scripts", "native/scripts"]
+
+[tool.ruff.lint]
+select = ["ALL"]
+ignore = [
+    "CPY001",  # no per-file copyright notices: git keeps who wrote what
+    "COM812",  # trailing commas: the formatter decides
+    "ISC001",  # implicit string concatenation: the formatter decides
+    "D102",    # public methods, functions, magic methods and __init__ need no docstring
+    "D103",    # where a name and its types say it all; modules, classes and packages do
+    "D105",
+    "D107",
+    "EM101",   # an exception's message may be written where it is raised
+    "EM102",
+    "TRY003",
+]
+
+[tool.ruff.lint.pydocstyle]
+convention = "pep257"
+
+[tool.ruff.lint.isort]
+known-first-party = ["alfred", "alfred_native"]
+
+[tool.ruff.lint.per-file-ignores]
+"**/tests/**" = [
+    "S101",     # tests assert
+    "PLR2004",  # and compare with the values they expect
+    "INP001",   # test directories are not packages
+]
+
+# ---- types -----------------------------------------------------------------
+
+[tool.pyright]
+typeCheckingMode = "strict"
+pythonVersion = "3.13"
+include = ["alfred/src", "alfred/tests", "native/python/alfred_native", "native/python/tests"]
+venvPath = "."
+venv = ".venv"
+
+# ---- the layers (docs/plan.md, §13.2) -------------------------------------
+
+[tool.importlinter]
+root_package = "alfred"
+
+[[tool.importlinter.contracts]]
+name = "Each layer imports only the layers below it"
+type = "layers"
+layers = [
+    "alfred.api | alfred.voice | alfred.mcp",
+    "alfred.workflows",
+    "alfred.memory | alfred.agents | alfred.briefing",
+    "alfred.ingest | alfred.retrieval | alfred.graph",
+    "alfred.llm",
+    "alfred.store",
+    "alfred.core",
+]
+
+[[tool.importlinter.contracts]]
+name = "The gateway rests on core and store alone"
+type = "forbidden"
+source_modules = ["alfred.gateway"]
+forbidden_modules = [
+    "alfred.llm",
+    "alfred.ingest",
+    "alfred.graph",
+    "alfred.retrieval",
+    "alfred.memory",
+    "alfred.agents",
+    "alfred.briefing",
+    "alfred.workflows",
+    "alfred.api",
+    "alfred.voice",
+    "alfred.mcp",
+    "alfred.evals",
+]
+
+[[tool.importlinter.contracts]]
+name = "The gateway is reached over HTTP, and the evals read all: neither is imported"
+type = "forbidden"
+source_modules = [
+    "alfred.core",
+    "alfred.store",
+    "alfred.llm",
+    "alfred.ingest",
+    "alfred.graph",
+    "alfred.retrieval",
+    "alfred.memory",
+    "alfred.agents",
+    "alfred.briefing",
+    "alfred.workflows",
+    "alfred.api",
+    "alfred.voice",
+    "alfred.mcp",
+]
+forbidden_modules = ["alfred.gateway", "alfred.evals"]

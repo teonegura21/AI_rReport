@@ -1,7 +1,7 @@
-"""Text made comparable: the canonical and the comparison forms, sentences,
-numbers by value, and names.
+"""Text made comparable, from rr/text.
 
-The rules are the C++'s, stated in native/src/text/include/rr/text/.
+The canonical and the comparison forms, sentences, numbers by value, and
+names. The rules are the C++'s, stated in native/src/text/include/rr/text/.
 """
 
 from __future__ import annotations

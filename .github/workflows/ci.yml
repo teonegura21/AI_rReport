@@ -12,6 +12,11 @@
 #   python-native  the alfred-native wheel (native/python, nanobind) built with
 #               warnings as errors, its tests run on the installed wheel, and
 #               clang-tidy on the binding, which needs nanobind's headers
+# Alfred's Python and the cockpit:
+#   python      the uv workspace (alfred/, native/): synced from uv.lock unchanged,
+#               then ruff, ruff format, pyright (strict), the layers' contracts
+#               (import-linter) and every test
+#   web         the cockpit (web/): types, lint, tests and the production build
 # The scripts:
 #   scripts     shellcheck; the mutation tool's tests, including the check that
 #               every mutant still finds its code (native/scripts); the model
@@ -181,6 +186,59 @@ jobs:
         run: |
           clang-tidy-20 -p build/python/cp313-cp313-linux_x86_64 --quiet --warnings-as-errors='*' \
             --extra-arg=-Wno-unknown-warning-option python/alfred_native.cpp
+
+  python:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: .
+    steps:
+      - uses: actions/checkout@v4
+      # The system's libraries: the sync builds alfred-native from native/.
+      - name: Install dependencies
+        timeout-minutes: 20
+        run: sudo scripts/install-deps-ubuntu.sh
+      - name: Install uv
+        run: pipx install uv==0.11.32
+      - name: Sync the workspace from uv.lock, which must already match
+        run: uv sync --locked --all-packages
+      - name: Lint
+        run: uv run --no-sync ruff check
+      - name: Format
+        run: uv run --no-sync ruff format --check
+      - name: Types, strict
+        run: uv run --no-sync pyright
+      - name: The layers' contracts
+        run: uv run --no-sync lint-imports
+      - name: alfred's tests
+        run: uv run --no-sync --directory alfred pytest
+      - name: alfred-native's tests
+        run: uv run --no-sync --directory native pytest
+
+  web:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: web/.nvmrc
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Install from package-lock.json, unchanged
+        run: npm ci --no-audit --no-fund
+      - name: Types
+        run: npm run typecheck
+      - name: Lint
+        run: npm run lint
+      - name: Tests
+        run: npm test
+      - name: Build
+        run: npm run build
 
   scripts:
     runs-on: ubuntu-24.04

@@ -1,7 +1,8 @@
 """alfred_native.grounding from Python: the C++'s rules, as Alfred calls them.
 
 The rules are tested in C++ (native/tests/unit/grounding); these tests check
-that each arrives whole, in code points."""
+that each arrives whole, in code points.
+"""
 
 from __future__ import annotations
 

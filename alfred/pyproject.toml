@@ -1,0 +1,29 @@
+# alfred: the application. Its layers are in src/alfred/__init__.py; the
+# workspace (../pyproject.toml) holds the tools and the rules they enforce.
+
+[project]
+name = "alfred"
+version = "0.1.0"
+description = "A personal cognitive OS: capture, understand, remember, research, brief, converse."
+requires-python = ">=3.13"
+dependencies = ["alfred-native"]
+# PyPI refuses this classifier: the package can never be uploaded by mistake.
+classifiers = ["Private :: Do Not Upload"]
+
+[tool.uv.sources]
+# Installed whole, not editable: an editable C++ extension goes through an
+# import hook that pyright cannot follow to the stubs.
+alfred-native = { workspace = true, editable = false }
+
+# Each project names its own tests' rootdir, so that pytest's importlib mode
+# calls them tests.test_labels, never alfred.tests.test_labels: a module path
+# that would shadow the alfred package itself.
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+# importlib: tests import the installed package, never the source directory.
+addopts = ["--import-mode=importlib", "--strict-markers", "--strict-config", "-ra"]
+xfail_strict = true
+
+[build-system]
+requires = ["uv_build==0.11.32"]
+build-backend = "uv_build"

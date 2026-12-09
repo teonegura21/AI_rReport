@@ -1,5 +1,8 @@
-"""The boundary's rules (native/python/alfred_native.cpp): spans in code points,
-arguments checked before the C++ sees them, errors typed, the GIL released."""
+"""The rules of the boundary, in native/python/alfred_native.cpp.
+
+Spans are in code points, arguments are checked before the C++ sees them,
+errors are typed, and the GIL is released.
+"""
 
 from __future__ import annotations
 

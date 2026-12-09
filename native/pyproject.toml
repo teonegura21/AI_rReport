@@ -17,6 +17,8 @@ requires-python = ">=3.13"
 classifiers = ["Private :: Do Not Upload"]
 
 [dependency-groups]
+# The same pins as the workspace's dev group (../pyproject.toml): CI's python-native
+# job builds this project on its own, and the two sets move together.
 test = ["pytest==9.2.0", "hypothesis==6.170.35"]
 
 [tool.scikit-build]
