@@ -212,6 +212,9 @@ jobs:
         run: uv run --no-sync ruff format --check
       - name: Types, strict
         run: uv run --no-sync pyright
+        env:
+          # pyright's PyPI wrapper would ask PyPI for its latest version (docs/telemetry.md).
+          PYRIGHT_PYTHON_IGNORE_WARNINGS: "1"
       - name: The layers' contracts
         run: uv run --no-sync lint-imports
       - name: alfred's tests
