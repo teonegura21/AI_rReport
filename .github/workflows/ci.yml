@@ -176,8 +176,11 @@ jobs:
           build_requires=$(python3 -c "import tomllib; print(' '.join(tomllib.load(open('pyproject.toml', 'rb'))['build-system']['requires']))")
           # shellcheck disable=SC2086  # one argument per requirement
           uv pip install --python .venv $build_requires --group test
+      # --out-dir: inside the uv workspace, uv build would write to the root's dist/.
       - name: Build the wheel, warnings as errors
-        run: uv build --wheel --no-build-isolation --python .venv -Ccmake.define.RR_WARNINGS_AS_ERRORS=ON
+        run: >-
+          uv build --wheel --no-build-isolation --python .venv --out-dir dist
+          -Ccmake.define.RR_WARNINGS_AS_ERRORS=ON
       - name: Test the installed wheel
         run: |
           uv pip install --python .venv dist/*.whl
