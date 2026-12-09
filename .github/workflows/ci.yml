@@ -9,6 +9,9 @@
 #   fuzz        libFuzzer searches every fuzz target native/tests/fuzz registers for
 #               inputs that break its invariants, for 90 seconds each (every
 #               build-test job also replays the committed corpora)
+#   python-native  the alfred-native wheel (native/python, nanobind) built with
+#               warnings as errors, its tests run on the installed wheel, and
+#               clang-tidy on the binding, which needs nanobind's headers
 # The scripts:
 #   scripts     shellcheck; the mutation tool's tests, including the check that
 #               every mutant still finds its code (native/scripts); the model
@@ -146,6 +149,38 @@ jobs:
         with:
           name: fuzz-findings
           path: native/fuzz-findings/
+
+  # The wheel is built without isolation, in an environment holding the build
+  # tools at the versions pyproject.toml pins: its compile database then points
+  # at a nanobind that outlives the build, for clang-tidy. uv comes from PyPI,
+  # pinned, rather than through another action.
+  python-native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      # The system's libraries, as on Alfred's machine, which the wheel is built for.
+      - name: Install dependencies
+        timeout-minutes: 20
+        run: sudo ../scripts/install-deps-ubuntu.sh --with-clang
+      - name: Install uv
+        run: pipx install uv==0.11.32
+      - name: Make the build environment (the pinned build tools, the test tools)
+        run: |
+          uv venv --python 3.13 .venv
+          build_requires=$(python3 -c "import tomllib; print(' '.join(tomllib.load(open('pyproject.toml', 'rb'))['build-system']['requires']))")
+          # shellcheck disable=SC2086  # one argument per requirement
+          uv pip install --python .venv $build_requires --group test
+      - name: Build the wheel, warnings as errors
+        run: uv build --wheel --no-build-isolation --python .venv -Ccmake.define.RR_WARNINGS_AS_ERRORS=ON
+      - name: Test the installed wheel
+        run: |
+          uv pip install --python .venv dist/*.whl
+          .venv/bin/python -m pytest
+      - name: clang-tidy on the binding
+        run: |
+          clang-tidy-20 -p build/python/cp313-cp313-linux_x86_64 --quiet --warnings-as-errors='*' \
+            --extra-arg=-Wno-unknown-warning-option python/alfred_native.cpp
 
   scripts:
     runs-on: ubuntu-24.04

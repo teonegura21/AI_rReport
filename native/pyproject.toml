@@ -1,0 +1,40 @@
+# The alfred-native wheel: rReport's tested C++ (text, grounding) bound to
+# Python with nanobind, built by scikit-build-core from this directory's CMake
+# project. It is built for Alfred's own machine, and links the system's OpenSSL
+# and utf8proc as the C++ build does. Build tools are pinned, as everything
+# Alfred runs is (docs/plan.md, §11.2).
+
+[build-system]
+requires = ["scikit-build-core==1.1.2", "nanobind==3.1.0"]
+build-backend = "scikit_build_core.build"
+
+[project]
+name = "alfred-native"
+version = "0.1.0"
+description = "Alfred's trust layer: rReport's fuzzed and mutation-tested C++, from Python."
+requires-python = ">=3.13"
+# PyPI refuses this classifier: the package can never be uploaded by mistake.
+classifiers = ["Private :: Do Not Upload"]
+
+[dependency-groups]
+test = ["pytest==9.2.0", "hypothesis==6.170.35"]
+
+[tool.scikit-build]
+minimum-version = "build-system.requires"
+build-dir = "build/python/{wheel_tag}"
+wheel.packages = ["python/alfred_native"]
+# The extension and its stubs (python/CMakeLists.txt), never the fetched
+# dependencies' headers and libraries.
+install.components = ["python"]
+cmake.build-type = "Release"
+
+[tool.scikit-build.cmake.define]
+RR_BUILD_PYTHON = "ON"
+RR_BUILD_TESTS = "OFF"
+
+[tool.pytest.ini_options]
+testpaths = ["python/tests"]
+# importlib: the tests import the installed alfred_native, never python/alfred_native,
+# which has no extension until a wheel is built.
+addopts = ["--import-mode=importlib", "--strict-markers", "--strict-config", "-ra"]
+xfail_strict = true

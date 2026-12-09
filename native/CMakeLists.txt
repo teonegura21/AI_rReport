@@ -25,6 +25,7 @@ option(RR_BUILD_TESTS "Build the unit tests and the fuzz corpora's replays" ON)
 option(RR_WARNINGS_AS_ERRORS "Treat compiler warnings as errors" OFF)
 option(RR_FORCE_FETCH "Ignore system packages and build pinned dependency versions" OFF)
 option(RR_FUZZ "Build libFuzzer targets (Clang, with a sanitizer; cmake/RrFuzzing.cmake)" OFF)
+option(RR_BUILD_PYTHON "Build the Python extension alfred_native (python/; pyproject.toml turns it on)" OFF)
 set(RR_SANITIZE "" CACHE STRING "Sanitizers to enable: 'address;undefined', 'thread', or empty")
 set(RR_CLANG_TIDY "" CACHE STRING
     "clang-tidy command line applied to Alfred's targets only (never to dependencies)")
@@ -67,5 +68,9 @@ if(RR_BUILD_TESTS)
     add_subdirectory(tests)
 endif()
 
+if(RR_BUILD_PYTHON)
+    add_subdirectory(python)
+endif()
+
 message(STATUS "alfred_native ${PROJECT_VERSION}: tests=${RR_BUILD_TESTS} sanitize='${RR_SANITIZE}' "
-               "fuzz=${RR_FUZZ} werror=${RR_WARNINGS_AS_ERRORS}")
+               "fuzz=${RR_FUZZ} python=${RR_BUILD_PYTHON} werror=${RR_WARNINGS_AS_ERRORS}")
