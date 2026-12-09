@@ -130,6 +130,17 @@ class Judging(unittest.TestCase):
             ["Army.ASharedPoolRunsOnlyWhatItsTokensHold", "Army.EachAnswerTakesASlot", "Ledger.A"],
         )
 
+    def test_reads_output_that_is_not_utf8(self) -> None:
+        # A test that catches a mutant mangling text prints the mangled text:
+        # what a suite writes is bytes, not always UTF-8, and is judged all the same.
+        prints_broken_text = (
+            "import sys\n"
+            "sys.stdout.buffer.write(b'[  FAILED  ] Selector.CutsCodePoints (0 ms) ' + bytes([0x95, 0xE2, 0x82]))\n"
+        )
+        result = mutate.run([sys.executable, "-c", prints_broken_text], 60)
+        self.assertEqual(mutate.failed_tests(result.stdout), ["Selector.CutsCodePoints"])
+        self.assertIn(chr(0xFFFD), result.stdout, "each byte that is no UTF-8 reads as U+FFFD")
+
     def test_judges_by_the_test_that_claims_the_rule(self) -> None:
         failed = mutate.failed_tests(self.OUTPUT)
         self.assertEqual(mutate.verdict(1, failed, "Army.EachAnswerTakesASlot"), "KILLED")

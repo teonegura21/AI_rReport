@@ -68,3 +68,15 @@ rr_add_fuzz_target(json_spans
 rr_add_fuzz_target(captions
     SOURCES captions_fuzz.cpp
     DEPS rr::transcript rr::text)
+
+# What models write: cited prose, its markers read under three syntaxes
+# (rr/grounding/cited.hpp).
+rr_add_fuzz_target(markers
+    SOURCES markers_fuzz.cpp
+    DEPS rr::grounding rr::core rr::text)
+
+# What code verifies of cited prose against its evidence: quotations and their
+# selectors, numbers and names (rr/grounding/checks.hpp).
+rr_add_fuzz_target(checks
+    SOURCES checks_fuzz.cpp
+    DEPS rr::grounding rr::text)

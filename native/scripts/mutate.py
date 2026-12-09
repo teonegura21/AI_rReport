@@ -166,7 +166,11 @@ def verdict(returncode: int, failed: list[str], expect: str) -> str:
 
 
 def run(command: list[str], timeout: int) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(command, cwd=ROOT, capture_output=True, text=True, timeout=timeout, check=False)
+    # What a suite writes is bytes, not always UTF-8: a test that catches a
+    # mutant mangling text prints the mangled text. Each byte that is no UTF-8
+    # reads as U+FFFD, and GoogleTest's own lines, ASCII, read as written.
+    return subprocess.run(command, cwd=ROOT, capture_output=True, encoding="utf-8", errors="replace",
+                          timeout=timeout, check=False)
 
 
 def main(argv: list[str]) -> int:

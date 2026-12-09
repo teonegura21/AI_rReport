@@ -1,0 +1,546 @@
+# Mutants of rr_grounding: the marker grammar, the block and sentence rules, the quotation rules, the selectors and
+# the number and name checks. Each removes one rule, and names the test that must fail without it.
+# Run: scripts/mutate.py tests/mutants/grounding.toml
+# The rules are in src/grounding/include/rr/grounding/cited.hpp and checks.hpp.
+
+target = "rr_grounding_tests"
+binary = "build/dev/tests/unit/grounding/rr_grounding_tests"
+timeout = 60
+
+# ---- markers (cited.cpp: read_citation) ----------------------------------------------------------------------------
+
+[[mutant]]
+name = "every-letter-cited"
+file = "src/grounding/cited.cpp"
+expect = "Cited.OnlyTheSyntaxsLettersAreCited"
+  [[mutant.edit]]
+  from = '''if (!cites(syntax, letter)) {'''
+  to = '''if (letter < 'A' || letter > 'Z') {'''
+
+[[mutant]]
+name = "missing-number-is-text"
+file = "src/grounding/cited.cpp"
+expect = "Cited.CitationsWrittenOtherwiseAreBad"
+  [[mutant.edit]]
+  from = '''if (written_letter == letter && (rest.empty() || rest.front() == '#')) {'''
+  to = '''if (false && written_letter == letter && (rest.empty() || rest.front() == '#')) {'''
+
+[[mutant]]
+name = "footnote-s-is-a-citation"
+file = "src/grounding/cited.cpp"
+expect = "Cited.BracketsThatAreNoCitationsAreText"
+  [[mutant.edit]]
+  from = '''if (written_letter == letter && (rest.empty() || rest.front() == '#')) {'''
+  to = '''if (rest.empty() || rest.front() == '#') {'''
+
+[[mutant]]
+name = "one-id-per-marker-unexplained"
+file = "src/grounding/cited.cpp"
+expect = "Cited.CitationsOfSeveralIdsAreBad"
+  [[mutant.edit]]
+  from = '''if (ids.size() < 2) {'''
+  to = '''if (ids.size() < 200) {'''
+
+[[mutant]]
+name = "dash-ranges-unexplained"
+file = "src/grounding/cited.cpp"
+expect = "Cited.CitationsOfSeveralIdsAreBad"
+  [[mutant.edit]]
+  from = '''const bool range = tail.front() == '-' ||'''
+  to = '''const bool range ='''
+
+[[mutant]]
+name = "en-dash-ranges-unexplained"
+file = "src/grounding/cited.cpp"
+expect = "Cited.CitationsOfSeveralIdsAreBad"
+  [[mutant.edit]]
+  from = '''tail.starts_with("\u2013") || tail.starts_with("to")'''
+  to = '''tail.starts_with("to")'''
+
+[[mutant]]
+name = "to-ranges-unexplained"
+file = "src/grounding/cited.cpp"
+expect = "Cited.CitationsOfSeveralIdsAreBad"
+  [[mutant.edit]]
+  from = '''|| tail.starts_with("to");'''
+  to = ''';'''
+
+[[mutant]]
+name = "letters-name-ids-mid-word"
+file = "src/grounding/cited.cpp"
+expect = "Cited.CitationsOfSeveralIdsAreBad"
+  [[mutant.edit]]
+  from = '''const bool starts_word = at == 0 || !is_ascii_letter(text[at - 1]);'''
+  to = '''const bool starts_word = at == 0 || !is_ascii_letter(text[at - 1]) || true;'''
+
+[[mutant]]
+name = "a-zero-is-written-as-is"
+file = "src/grounding/cited.cpp"
+expect = "Cited.CitationsWrittenOtherwiseAreBad"
+  [[mutant.edit]]
+  from = '''if (significant == kNone) {'''
+  to = '''if (false && significant == kNone) {'''
+
+[[mutant]]
+name = "any-number-of-digits"
+file = "src/grounding/cited.cpp"
+expect = "Cited.IdsRunFromOneToTheLargestShortId"
+  [[mutant.edit]]
+  from = '''if (first.digits.size() - significant > kMaxDigits) {'''
+  to = '''if (first.digits.size() - significant > kMaxDigits * 11) {'''
+
+[[mutant]]
+name = "loose-spelling-trusted"
+file = "src/grounding/cited.cpp"
+expect = "Cited.CitationsWrittenOtherwiseAreBad"
+  [[mutant.edit]]
+  from = '''if (content != written || !number.has_value()) {'''
+  to = '''if (!number.has_value()) {'''
+
+[[mutant]]
+name = "leading-zero-trusted"
+file = "src/grounding/cited.cpp"
+expect = "Cited.CitationsWrittenOtherwiseAreBad"
+  [[mutant.edit]]
+  from = '''if (content != written || !number.has_value()) {'''
+  to = '''if (content != written) {'''
+  [[mutant.edit]]
+  from = '''.number = *number}'''
+  to = '''.number = number.value_or(0)}'''
+
+# ---- markers (cited.cpp: the parser) -------------------------------------------------------------------------------
+
+[[mutant]]
+name = "unclosed-trusted"
+file = "src/grounding/cited.cpp"
+expect = "Cited.AnUnclosedMarkerIsBad"
+  [[mutant.edit]]
+  from = '''if (!closed) {'''
+  to = '''if (false && !closed) {'''
+
+[[mutant]]
+name = "limit-cuts-code-points"
+file = "src/grounding/cited.cpp"
+expect = "Cited.AnUnclosedMarkerIsBad"
+  [[mutant.edit]]
+  from = '''while (end > at + 1 && end < prose.end && continues(markdown_[end])) {'''
+  to = '''while (false && end > at + 1 && end < prose.end && continues(markdown_[end])) {'''
+
+[[mutant]]
+name = "escapes-ignored"
+file = "src/grounding/cited.cpp"
+expect = "Cited.AnEscapedBracketIsText"
+  [[mutant.edit]]
+  from = '''if (markdown_[at] != '[' || (at > prose.begin && markdown_[at - 1] == '\\')) {'''
+  to = '''if (markdown_[at] != '[') {'''
+
+[[mutant]]
+name = "code-spans-read"
+file = "src/grounding/cited.cpp"
+expect = "Cited.CodeHoldsNoMarkers"
+  [[mutant.edit]]
+  from = '''at = code[code_index].end - 1;
+                continue;'''
+  to = '''(void)0;'''
+
+[[mutant]]
+name = "code-runs-of-any-length"
+file = "src/grounding/cited.cpp"
+expect = "Cited.CodeHoldsNoMarkers"
+  [[mutant.edit]]
+  from = '''if (end - search == opening - at) {'''
+  to = '''if (end - search >= 1) {'''
+
+[[mutant]]
+name = "leading-markers-stay"
+file = "src/grounding/cited.cpp"
+expect = "Cited.AMarkerAfterTheTerminatorBelongsToItsSentence"
+  [[mutant.edit]]
+  from = '''if (!found.empty() && leading_end != kNone) {'''
+  to = '''if (false && !found.empty() && leading_end != kNone) {'''
+
+[[mutant]]
+name = "marker-only-sentences-stand-alone"
+file = "src/grounding/cited.cpp"
+expect = "Cited.AMarkerAfterTheTerminatorBelongsToItsSentence"
+  [[mutant.edit]]
+  from = '''found.back().span.end = span.end;'''
+  to = '''found.push_back(CitingSentence{.span = span});'''
+
+[[mutant]]
+name = "leading-pending-dropped"
+file = "src/grounding/cited.cpp"
+expect = "Cited.AMarkerAtTheStartOfABlockStaysInIt"
+  [[mutant.edit]]
+  from = '''span.begin = pending_span.begin;'''
+  to = '''(void)pending_span;'''
+
+[[mutant]]
+name = "digits-are-no-words"
+file = "src/grounding/cited.cpp"
+expect = "Cited.AMarkerAfterTheTerminatorBelongsToItsSentence"
+  [[mutant.edit]]
+  from = '''if (kind == text::CharClass::letter || kind == text::CharClass::digit) {'''
+  to = '''if (kind == text::CharClass::digit) {'''
+
+[[mutant]]
+name = "hashtags-are-headings"
+file = "src/grounding/cited.cpp"
+expect = "Cited.AHeadingIsOneToSixHashesAndASpace"
+  [[mutant.edit]]
+  from = '''if (level == 0 || level > kMaxLevel || (at < line.size() && !is_space(line[at]))) {'''
+  to = '''if (level == 0 || level > kMaxLevel) {'''
+
+[[mutant]]
+name = "seven-level-headings"
+file = "src/grounding/cited.cpp"
+expect = "Cited.AHeadingIsOneToSixHashesAndASpace"
+  [[mutant.edit]]
+  from = '''if (level == 0 || level > kMaxLevel || (at < line.size() && !is_space(line[at]))) {'''
+  to = '''if (level == 0 || level > kMaxLevel + 1 || (at < line.size() && !is_space(line[at]))) {'''
+
+[[mutant]]
+name = "dash-items-ignored"
+file = "src/grounding/cited.cpp"
+expect = "Cited.BlocksAreMarkdowns"
+  [[mutant.edit]]
+  from = '''(line[at] == '-' || line[at] == '*' || line[at] == '+')'''
+  to = '''(line[at] == '*' || line[at] == '+')'''
+
+[[mutant]]
+name = "numbered-items-ignored"
+file = "src/grounding/cited.cpp"
+expect = "Cited.BlocksAreMarkdowns"
+  [[mutant.edit]]
+  from = '''(line[at] != '.' && line[at] != ')')) {'''
+  to = '''(line[at] != '#' && line[at] != ')')) {'''
+
+[[mutant]]
+name = "quotes-ignored"
+file = "src/grounding/cited.cpp"
+expect = "Cited.BlocksAreMarkdowns"
+  [[mutant.edit]]
+  from = '''line[indent] != '>') {'''
+  to = '''line[indent] != '|') {'''
+
+[[mutant]]
+name = "quote-lines-apart"
+file = "src/grounding/cited.cpp"
+expect = "Cited.BlocksAreMarkdowns"
+  [[mutant.edit]]
+  from = '''if (!open.has_value() || open->kind != BlockKind::quote) {'''
+  to = '''if (true) {'''
+
+[[mutant]]
+name = "short-fences-close"
+file = "src/grounding/cited.cpp"
+expect = "Cited.AFenceClosesOnlyWithOneAsLong"
+  [[mutant.edit]]
+  from = '''fence->length >= open.length &&'''
+  to = '''fence->length >= 1 &&'''
+
+[[mutant]]
+name = "code-blocks-hold-sentences"
+file = "src/grounding/cited.cpp"
+expect = "Cited.CodeHoldsNoMarkers"
+  [[mutant.edit]]
+  from = '''if (open->kind != BlockKind::code && open->content_begin < open->end) {'''
+  to = '''if (open->content_begin < open->end) {'''
+
+[[mutant]]
+name = "carriage-returns-kept"
+file = "src/grounding/cited.cpp"
+expect = "Cited.CarriageReturnsEndLines"
+  [[mutant.edit]]
+  from = '''if (end > begin && markdown[end - 1] =='''
+  to = '''if (false && end > begin && markdown[end - 1] =='''
+
+[[mutant]]
+name = "cited-repeats"
+file = "src/grounding/cited.cpp"
+expect = "Cited.CitedListsEachItemOnceInOrder"
+  [[mutant.edit]]
+  from = '''if (seen.insert(key).second) {'''
+  to = '''if (seen.insert(key).second || true) {'''
+
+[[mutant]]
+name = "cited-ignores-letters"
+file = "src/grounding/cited.cpp"
+expect = "Cited.CitedListsEachItemOnceInOrder"
+  [[mutant.edit]]
+  from = '''(static_cast<std::uint64_t>(static_cast<unsigned char>(marker.citation.letter)) << 32U) |'''
+  to = '''0U |'''
+
+[[mutant]]
+name = "space-before-markers-kept"
+file = "src/grounding/cited.cpp"
+expect = "Cited.WithoutMarkersIsWhatAReaderSees"
+  [[mutant.edit]]
+  from = '''while (kept_end > at && is_space(markdown[kept_end - 1])) {'''
+  to = '''while (false && kept_end > at && is_space(markdown[kept_end - 1])) {'''
+
+[[mutant]]
+name = "leading-space-kept"
+file = "src/grounding/cited.cpp"
+expect = "Cited.WithoutMarkersIsWhatAReaderSees"
+  [[mutant.edit]]
+  from = '''return first == std::string::npos ? std::string{} : text.substr(first);'''
+  to = '''return first == std::string::npos ? std::string{} : text;'''
+
+# ---- the citation syntax (cited.cpp: well_formed) ------------------------------------------------------------------
+
+[[mutant]]
+name = "syntax-unchecked"
+file = "src/grounding/cited.cpp"
+expect = "CitedDeathTest.ParsingAssertsTheSyntaxIsWellFormed"
+  [[mutant.edit]]
+  from = '''RR_ASSERT(well_formed(syntax),'''
+  to = '''RR_ASSERT(true || well_formed(syntax),'''
+
+[[mutant]]
+name = "any-letters-allowed"
+file = "src/grounding/cited.cpp"
+expect = "Cited.ASyntaxCitesUppercaseLettersEachOnce"
+  [[mutant.edit]]
+  from = '''if (letter < 'A' || letter > 'Z' || syntax.letters.find(letter, index + 1) != std::string::npos) {'''
+  to = '''if (syntax.letters.find(letter, index + 1) != std::string::npos) {'''
+
+[[mutant]]
+name = "duplicate-letters-allowed"
+file = "src/grounding/cited.cpp"
+expect = "Cited.ASyntaxCitesUppercaseLettersEachOnce"
+  [[mutant.edit]]
+  from = '''if (letter < 'A' || letter > 'Z' || syntax.letters.find(letter, index + 1) != std::string::npos) {'''
+  to = '''if (letter < 'A' || letter > 'Z') {'''
+
+[[mutant]]
+name = "empty-syntax-allowed"
+file = "src/grounding/cited.cpp"
+expect = "Cited.ASyntaxCitesUppercaseLettersEachOnce"
+  [[mutant.edit]]
+  from = '''if (syntax.letters.empty()) {'''
+  to = '''if (false) {'''
+
+# ---- quotations (checks.cpp) ---------------------------------------------------------------------------------------
+
+[[mutant]]
+name = "inch-marks-open"
+file = "src/grounding/checks.cpp"
+expect = "Quotations.AStraightQuoteAfterALetterOrADigitIsAnInchMark"
+  [[mutant.edit]]
+  from = '''&& !in_a_word(previous)) {'''
+  to = '''&& (!in_a_word(previous) || true)) {'''
+
+[[mutant]]
+name = "marks-not-in-words"
+file = "src/grounding/checks.cpp"
+expect = "Quotations.AStraightQuoteAfterALetterOrADigitIsAnInchMark"
+  [[mutant.edit]]
+  from = '''|| kind == text::CharClass::mark ||'''
+  to = '''||'''
+
+[[mutant]]
+name = "digits-not-in-words"
+file = "src/grounding/checks.cpp"
+expect = "Quotations.AStraightQuoteAfterALetterOrADigitIsAnInchMark"
+  [[mutant.edit]]
+  from = '''|| kind == text::CharClass::digit;'''
+  to = ''';'''
+
+[[mutant]]
+name = "quote-marks-in-code-read"
+file = "src/grounding/checks.cpp"
+expect = "Quotations.QuoteMarksInCodeAreCode"
+  [[mutant.edit]]
+  from = '''continue;  // a quote mark in code is code'''
+  to = '''(void)0;  // a quote mark in code is code'''
+
+[[mutant]]
+name = "span-start-follows-a-word"
+file = "src/grounding/checks.cpp"
+expect = "Quotations.OneMayOpenWhereTheSpanBegins"
+  [[mutant.edit]]
+  from = '''char32_t before = U' ';'''
+  to = '''char32_t before = U'a';'''
+
+[[mutant]]
+name = "curly-closes-straight"
+file = "src/grounding/checks.cpp"
+expect = "Quotations.QuoteMarksOfTheOtherKindAreText"
+  [[mutant.edit]]
+  from = '''&& open == Open::curly) ||'''
+  to = ''') ||'''
+
+[[mutant]]
+name = "straight-closes-curly"
+file = "src/grounding/checks.cpp"
+expect = "Quotations.QuoteMarksOfTheOtherKindAreText"
+  [[mutant.edit]]
+  from = '''(point.value == U'"' && open == Open::straight)'''
+  to = '''(point.value == U'"' && open != Open::none)'''
+
+[[mutant]]
+name = "held-from-two-terms"
+file = "src/grounding/checks.cpp"
+expect = "HeldQuotation.HasThreeTermsOrMore"
+  [[mutant.edit]]
+  from = '''return text::terms(quoted).size() >= kHeldQuotationWords;'''
+  to = '''return text::terms(quoted).size() + 1 >= kHeldQuotationWords;'''
+
+[[mutant]]
+name = "held-from-four-terms"
+file = "src/grounding/checks.cpp"
+expect = "HeldQuotation.HasThreeTermsOrMore"
+  [[mutant.edit]]
+  from = '''return text::terms(quoted).size() >= kHeldQuotationWords;'''
+  to = '''return text::terms(quoted).size() > kHeldQuotationWords;'''
+
+[[mutant]]
+name = "ellipses-ignored"
+file = "src/grounding/checks.cpp"
+expect = "QuotationParts.AreCutAtEachEllipsis"
+  [[mutant.edit]]
+  from = '''return ellipsis.size();'''
+  to = '''return 0;'''
+
+# No mutant reorders the ellipses: the scan meets a bracketed one at its "[", where no other matches, so their
+# order is no rule, and a mutant reordering them is the code itself.
+[[mutant]]
+name = "bracketed-ellipses-unknown"
+file = "src/grounding/checks.cpp"
+expect = "QuotationParts.ABracketedEllipsisIsCutWhole"
+  [[mutant.edit]]
+  from = '''kEllipses{"[\u2026]", "[...]", "\u2026", "..."};'''
+  to = '''kEllipses{"\u2026", "...", "\u2026", "..."};'''
+
+[[mutant]]
+name = "empty-parts-dropped"
+file = "src/grounding/checks.cpp"
+expect = "QuotationParts.KeepEveryPartEmptyOnesToo"
+  [[mutant.edit]]
+  from = '''parts.emplace_back(quoted.substr(part, at - part));'''
+  to = '''if (at > part) { parts.emplace_back(quoted.substr(part, at - part)); }'''
+
+# ---- selectors and matches (checks.cpp) ----------------------------------------------------------------------------
+
+[[mutant]]
+name = "selector-counts-bytes"
+file = "src/grounding/checks.cpp"
+expect = "QuoteSelector.CountsCodePointsNotBytes"
+  [[mutant.edit]]
+  from = '''const std::size_t window = most_bytes_of(context);'''
+  to = '''const std::size_t window = context + (0 * most_bytes_of(context));'''
+
+[[mutant]]
+name = "prefix-takes-the-window"
+file = "src/grounding/checks.cpp"
+expect = "QuoteSelector.GivesTheWordsAndTheirContext"
+  [[mutant.edit]]
+  from = '''const std::size_t kept_before = std::min(context, before.size());'''
+  to = '''const std::size_t kept_before = before.size();'''
+
+[[mutant]]
+name = "suffix-one-short"
+file = "src/grounding/checks.cpp"
+expect = "QuoteSelector.GivesTheWordsAndTheirContext"
+  [[mutant.edit]]
+  from = '''span.end + after[kept_after - 1].end;'''
+  to = '''span.end + after[kept_after - 1].begin;'''
+
+[[mutant]]
+name = "bytes-wrap"
+file = "src/grounding/checks.cpp"
+expect = "QuoteSelector.ContextFromNothingToEverything"
+  [[mutant.edit]]
+  from = '''return count > kLargest / kMaxCodePointBytes ? kLargest : count * kMaxCodePointBytes;'''
+  to = '''return (0 * kLargest) + (count * kMaxCodePointBytes);'''
+
+[[mutant]]
+name = "close-without-alignment"
+file = "src/grounding/checks.cpp"
+expect = "QuoteMatchClose.NeedsHalfTheTermsAndSomethingAligned"
+  [[mutant.edit]]
+  from = '''return !source.empty() && identity >= kCloseIdentity;'''
+  to = '''return identity >= kCloseIdentity;'''
+
+[[mutant]]
+name = "close-above-half"
+file = "src/grounding/checks.cpp"
+expect = "MatchQuote.IsCloseFromHalfItsTermsMatched"
+  [[mutant.edit]]
+  from = '''identity >= kCloseIdentity;'''
+  to = '''identity > kCloseIdentity;'''
+
+[[mutant]]
+name = "unaligned-anchored"
+file = "src/grounding/checks.cpp"
+expect = "MatchQuote.NothingAlignedIsNoMatch"
+  [[mutant.edit]]
+  from = '''if (alignment.score > 0) {'''
+  to = '''if (alignment.score >= 0) {'''
+
+# ---- numbers and names (checks.cpp) --------------------------------------------------------------------------------
+
+[[mutant]]
+name = "bare-one-held"
+file = "src/grounding/checks.cpp"
+expect = "UnsupportedNumbers.ASentencesBareOneIsNotHeld"
+  [[mutant.edit]]
+  from = '''return number.form == text::NumberForm::words &&'''
+  to = '''return false && number.form == text::NumberForm::words &&'''
+
+[[mutant]]
+name = "ordinal-one-is-bare"
+file = "src/grounding/checks.cpp"
+expect = "UnsupportedNumbers.ASentencesBareOneIsNotHeld"
+  [[mutant.edit]]
+  from = '''&& !number.ordinal &&'''
+  to = '''&&'''
+
+[[mutant]]
+name = "percent-one-is-bare"
+file = "src/grounding/checks.cpp"
+expect = "UnsupportedNumbers.ASentencesBareOneIsNotHeld"
+  [[mutant.edit]]
+  from = '''!number.percent;'''
+  to = '''true;'''
+
+[[mutant]]
+name = "evidence-ones-dropped"
+file = "src/grounding/checks.cpp"
+expect = "UnsupportedNumbers.TheEvidencesOneSupportsA1"
+  [[mutant.edit]]
+  from = '''stated.insert(stated.end(), numbers.begin(), numbers.end());'''
+  to = '''for (const text::NumberMention& number : numbers) { if (!bare_one(number)) { stated.push_back(number); } }'''
+
+[[mutant]]
+name = "units-ignored"
+file = "src/grounding/checks.cpp"
+expect = "UnsupportedNumbers.KeepTheirUnit"
+  [[mutant.edit]]
+  from = '''return text::same_number(in_evidence, number);'''
+  to = '''return text::same_value(in_evidence.value, number.value);'''
+
+[[mutant]]
+name = "one-evidence-read"
+file = "src/grounding/checks.cpp"
+expect = "UnsupportedNumbers.AnyEvidenceMayStateEachInOrder"
+  [[mutant.edit]]
+  from = '''for (const std::string_view said : evidence) {'''
+  to = '''for (const std::string_view said : evidence.first(std::min<std::size_t>(evidence.size(), 1))) {'''
+
+[[mutant]]
+name = "last-name-not-enough"
+file = "src/grounding/checks.cpp"
+expect = "UnsupportedNames.ANameIsMentionedWholeOrByItsLastWord"
+  [[mutant.edit]]
+  from = '''words.size() > 1 ?'''
+  to = '''words.size() > 100 ?'''
+
+[[mutant]]
+name = "names-in-every-evidence"
+file = "src/grounding/checks.cpp"
+expect = "UnsupportedNames.AreThoseNoEvidenceMentions"
+  [[mutant.edit]]
+  from = '''return std::ranges::any_of(evidence,'''
+  to = '''return std::ranges::all_of(evidence,'''
