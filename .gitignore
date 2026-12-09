@@ -1,5 +1,5 @@
-# Build trees (CMake presets put everything under build/<preset>).
-/build/
+# Build trees (native/'s CMake presets put everything under native/build/<preset>).
+/native/build/
 /out/
 /cmake-build-*/
 CMakeUserPresets.json
@@ -19,12 +19,12 @@ compile_commands.json
 secrets.toml
 *.secrets.toml
 
-# Local data produced by running the hub or the runtime.
+# Local data produced by running Alfred: the vault, databases, personal eval data.
 *.db
 *.db-wal
 *.db-shm
-/library/
-/workspace/
+/var/
+/vault/
 
 # Model weights and large media are fetched, never committed.
 *.gguf
@@ -32,11 +32,18 @@ secrets.toml
 *.safetensors
 /models/
 
-# Web / TypeScript artifacts (web/, mcp/, extension/).
+# Web / TypeScript artifacts (web/).
 node_modules/
 dist/
 *.tsbuildinfo
 
-# Python tooling caches (eval scripts may use Python later).
+# Python: caches, virtual environments, wheels, tool state.
 __pycache__/
 *.pyc
+.venv/
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.hypothesis/
+wheelhouse/

@@ -1,22 +1,22 @@
 # Continuous integration: every push and pull request must pass the same gates
-# a developer runs locally (see README "Building").
+# a developer runs locally (README, "Building").
 #
+# The native layer (native/: C++ components Alfred calls from Python):
 #   format      clang-format has nothing to change
 #   build-test  GCC debug; Clang + ASan/UBSan; Clang + TSan — all tests green
-#   tidy        clang-tidy with warnings as errors on every rReport translation unit
-#   fetch       dependencies built from pinned git tags only (proves ADR-0012's fallback)
-#   fuzz        libFuzzer searches every fuzz target tests/fuzz registers for inputs
-#               that break its invariants, for 90 seconds each (every build-test
-#               job also replays the committed corpora)
-#   scripts     the pod image's entry point (shellcheck, and its tests with fake
-#               tools) and scripts/ (their tests: a fake Hugging Face Hub, the
-#               tiny model's GGUF read back)
-# The runtime against a real llama-server runs nightly (nightly.yml).
+#   tidy        clang-tidy with warnings as errors on every native translation unit
+#   fetch       dependencies built from pinned git tags only (proves the fallback)
+#   fuzz        libFuzzer searches every fuzz target native/tests/fuzz registers for
+#               inputs that break its invariants, for 90 seconds each (every
+#               build-test job also replays the committed corpora)
+# The scripts:
+#   scripts     shellcheck; the mutation tool's tests, including the check that
+#               every mutant still finds its code (native/scripts); the model
+#               checksum tool's tests (scripts/)
 #
 # Every job has a time limit a few times its usual length, and installing the
 # dependencies one of its own: a stalled runner fails in minutes, instead of
-# holding the branch's run for GitHub's six hours (it once hung two hours in
-# apt, before building anything).
+# holding the branch's run for GitHub's six hours.
 name: ci
 
 on:
@@ -31,6 +31,10 @@ concurrency:
 permissions:
   contents: read
 
+defaults:
+  run:
+    working-directory: native
+
 jobs:
   format:
     runs-on: ubuntu-24.04
@@ -44,7 +48,7 @@ jobs:
 
   build-test:
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
@@ -53,12 +57,12 @@ jobs:
       - uses: actions/checkout@v4
       - name: Install dependencies
         timeout-minutes: 20
-        run: sudo scripts/install-deps-ubuntu.sh --with-clang
+        run: sudo ../scripts/install-deps-ubuntu.sh --with-clang
       - name: Cache fetched dependencies
         uses: actions/cache@v4
         with:
-          path: build/${{ matrix.preset }}/_deps
-          key: deps-${{ matrix.preset }}-${{ hashFiles('cmake/RrDependencies.cmake') }}
+          path: native/build/${{ matrix.preset }}/_deps
+          key: deps-${{ matrix.preset }}-${{ hashFiles('native/cmake/RrDependencies.cmake') }}
       - name: Configure
         run: cmake --preset ${{ matrix.preset }}
       - name: Build
@@ -68,12 +72,12 @@ jobs:
 
   tidy:
     runs-on: ubuntu-24.04
-    timeout-minutes: 180
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
       - name: Install dependencies
         timeout-minutes: 20
-        run: sudo scripts/install-deps-ubuntu.sh --with-clang
+        run: sudo ../scripts/install-deps-ubuntu.sh --with-clang
       - name: Configure
         run: cmake --preset tidy
       - name: Build with clang-tidy
@@ -81,12 +85,12 @@ jobs:
 
   fetch:
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - name: Install system-only dependencies
         timeout-minutes: 20
-        run: sudo scripts/install-deps-ubuntu.sh --minimal
+        run: sudo ../scripts/install-deps-ubuntu.sh --minimal
       - name: Configure (ignore system packages)
         run: cmake --preset ci-fetch
       - name: Build
@@ -101,7 +105,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: Install dependencies
         timeout-minutes: 20
-        run: sudo scripts/install-deps-ubuntu.sh --with-clang
+        run: sudo ../scripts/install-deps-ubuntu.sh --with-clang
       - name: Configure
         run: cmake --preset fuzz
       - name: Build the fuzzers
@@ -141,16 +145,19 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: fuzz-findings
-          path: fuzz-findings/
+          path: native/fuzz-findings/
 
   scripts:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: .
     steps:
       - uses: actions/checkout@v4
-      - name: Lint the entry point
-        run: shellcheck --severity=style docker/runtime/entrypoint.sh
-      - name: Test the entry point
-        run: python3 -m unittest discover -s docker/runtime -p 'test_*.py' -v
-      - name: Test the scripts
+      - name: Lint the shell scripts
+        run: shellcheck --severity=style scripts/*.sh
+      - name: Test the mutation tool, and that every mutant still finds its code
+        run: python3 -m unittest discover -s native/scripts -p 'test_*.py' -v
+      - name: Test the model checksum tool
         run: python3 -m unittest discover -s scripts -p 'test_*.py' -v

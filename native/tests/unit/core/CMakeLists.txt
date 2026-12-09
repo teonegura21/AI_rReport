@@ -1,0 +1,10 @@
+rr_add_test_suite(core
+    SOURCES
+        error_test.cpp
+        hash_test.cpp
+        result_test.cpp
+        short_id_test.cpp
+        strings_test.cpp
+        time_span_test.cpp
+    DEPS
+        rr::core)

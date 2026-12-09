@@ -1,17 +1,18 @@
 #!/usr/bin/env bash
-# Install rReport's build dependencies on Ubuntu 24.04 (developer laptops, CI).
+# Install the build dependencies of Alfred's native layer (native/) on Ubuntu
+# 24.04: developer machines, CI, and the box.
 #
-# This file is the single source of truth for the apt package list: the README,
-# the CI workflow and the Docker build all call it. Libraries that are not
-# packaged here (cpp-httplib >= 0.20, jsoncons, BLAKE3, inja) are fetched at
-# pinned versions by CMake (cmake/RrDependencies.cmake, ADR-0012), and so is
-# any packaged one that is missing (utf8proc, from its git tag).
+# This file is the single source of truth for the apt package list: the README
+# and the CI workflow both call it. Libraries that are not packaged here
+# (jsoncons, BLAKE3) are fetched at pinned versions by CMake
+# (native/cmake/RrDependencies.cmake), and so is any packaged one that is
+# missing (utf8proc, from its git tag).
 #
 # Usage: sudo scripts/install-deps-ubuntu.sh [--with-clang] [--minimal]
 #   --with-clang  also install Clang 20 + clang-tidy/clang-format 20
-#                 (Clang >= 19 is required for std::expected, see ADR-0007)
-#   --minimal     only the system-only libraries (libcurl, OpenSSL, SQLite) and
-#                 the toolchain; everything else is fetched (CI's ci-fetch job)
+#                 (the sanitizer, fuzzing and clang-tidy builds need them)
+#   --minimal     only the system-only library (OpenSSL) and the toolchain;
+#                 everything else is fetched (CI's ci-fetch job)
 set -euo pipefail
 
 with_clang=0
@@ -26,14 +27,11 @@ done
 
 packages=(
     build-essential cmake ninja-build pkg-config git ca-certificates
-    libcurl4-openssl-dev libssl-dev libsqlite3-dev
+    libssl-dev
 )
 
 if [[ $minimal -eq 0 ]]; then
-    packages+=(
-        nlohmann-json3-dev libtomlplusplus-dev libcli11-dev libutf8proc-dev
-        libgtest-dev libgmock-dev
-    )
+    packages+=(nlohmann-json3-dev libutf8proc-dev libgtest-dev libgmock-dev)
 fi
 
 if [[ $with_clang -eq 1 ]]; then
