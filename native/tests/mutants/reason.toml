@@ -1,6 +1,6 @@
 # Mutants of rr_reason: the reducers' rules (vote, pairwise, select): each removes one rule, and names the test
 # that must fail without it. Run: scripts/mutate.py tests/mutants/reason.toml
-# What they found is in docs/design/reasoning.md, "How the tests were validated".
+# What they found is in docs/archive/rreport/design/reasoning.md, "How the tests were validated".
 
 target = "rr_reason_tests"
 binary = "build/dev/tests/unit/reason/rr_reason_tests"

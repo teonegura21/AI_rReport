@@ -1,7 +1,7 @@
 # rr_text — text made comparable: Unicode normalization and folding, tokens,
 # sentences, numbers by value (spoken ones too), names and mentions, quote
-# alignment, and BM25 retrieval (docs/design/text.md). Every fidelity check
-# rests on it. Pure functions: no I/O, no model, no threads. Hub only.
+# alignment, and BM25 retrieval (docs/archive/rreport/design/text.md). Grounding
+# rests on it. Pure functions: no I/O, no model, no threads.
 rr_add_module(text
     SOURCES
         align.cpp

@@ -1,7 +1,7 @@
 # rr_transcript — what was said, from captions or speech recognition: caption
 # files (json3, WebVTT, SubRip, plain text) read into timed words, a model's
 # punctuation laid onto the words said, and timed words cut into numbered
-# sentences (docs/design/transcript.md of rReport, kept in docs/archive).
+# sentences (rReport's docs/archive/rreport/design/transcript.md).
 rr_add_module(transcript
     SOURCES
         captions.cpp

@@ -1,4 +1,4 @@
-# Fuzz targets (cmake/RrFuzzing.cmake, docs/design/testing.md).
+# Fuzz targets (cmake/RrFuzzing.cmake; rReport's docs/archive/rreport/design/testing.md).
 #
 # rr_add_fuzz_target(<name> SOURCES <files...> [DEPS <targets...>])
 #   <files> define LLVMFuzzerTestOneInput(), which aborts on a broken invariant.

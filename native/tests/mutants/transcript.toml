@@ -1,7 +1,7 @@
 # Mutants of rr_transcript: each removes one rule of reading captions,
 # projecting punctuation or cutting sentences, and names the test that must
 # fail without it. Run: scripts/mutate.py tests/mutants/transcript.toml
-# What they found is in docs/design/transcript.md, "How the tests were validated".
+# What they found is in docs/archive/rreport/design/transcript.md, "How the tests were validated".
 
 target = "rr_transcript_tests"
 binary = "build/dev/tests/unit/transcript/rr_transcript_tests"

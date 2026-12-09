@@ -71,7 +71,7 @@ CheckOptions:
     value: 'true'
   - key: cppcoreguidelines-special-member-functions.AllowSoleDefaultDtor
     value: 'true'
-  # Naming conventions (documented in docs/design/coding-conventions.md):
+  # Naming conventions (rReport's, which native/ keeps: docs/archive/rreport/design/coding-conventions.md):
   #   Types CamelCase; functions/variables snake_case; private members snake_case_;
   #   constants kCamelCase; enumerators snake_case (like std::errc); macros RR_UPPER.
   - key: readability-identifier-naming.NamespaceCase

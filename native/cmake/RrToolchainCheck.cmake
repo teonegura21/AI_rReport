@@ -43,5 +43,5 @@ if(NOT RR_HAS_CXX23_EXPECTED)
         "std::expected/std::format/std::stop_token in C++23 mode.\n"
         "Supported: GCC >= 13, or Clang >= 19 (Clang 18 with libstdc++ hides <expected> because it "
         "reports __cpp_concepts < 202002L). On Ubuntu 24.04: `sudo apt install clang-20` and "
-        "configure with -DCMAKE_CXX_COMPILER=clang++-20. See docs/adr/0007-errors-std-expected.md.")
+        "configure with -DCMAKE_CXX_COMPILER=clang++-20. See docs/archive/rreport/adr/0007-errors-std-expected.md.")
 endif()
