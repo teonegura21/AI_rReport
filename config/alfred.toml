@@ -23,3 +23,31 @@ root = "/var/lib/alfred/vault"
 # Empty: no backups yet. A backend's keys belong in the secrets, never here.
 repository = ""
 password_file = "/run/alfred/restic-password"
+
+[gateway]
+# The model gateway (alfred.gateway): every model call goes through it.
+host = "127.0.0.1"
+port = 8100
+# What one workflow run may spend, every call's input and output together.
+run_tokens = 2000000
+
+[local]
+# The local engine: vLLM on the box, serving the private and the frank model.
+url = "http://127.0.0.1:8000/v1"
+model = "Qwen/Qwen4-35B-A3B-FP8"
+# The weights' checksum, as A0 pins them: it is part of every memo key and log.
+weights = ""
+
+[hosted]
+# Public work only, and only when the user turns it on (docs/plan.md, §11.1).
+enabled = false
+url = "https://openrouter.ai/api/v1"
+model = "deepseek/deepseek-v4.1-flash"
+weights = "DeepSeek-V4.1-Flash-1017"
+# key: in the secrets file, as [hosted] key = "..."
+# Lock 1: the only kinds of task that may use it at all.
+tasks = ["research.synthesis", "research.verdict", "extract.public", "judge.public", "code.public"]
+# Dollars per million tokens, at peak price; and what a day of hosted calls may cost.
+input_dollars = 0.3
+output_dollars = 1.2
+daily_dollars = 2.0

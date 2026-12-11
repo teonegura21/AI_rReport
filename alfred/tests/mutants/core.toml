@@ -79,8 +79,8 @@ name = "true-is-a-port"
 file = "src/alfred/core/settings.py"
 expect = "test_a_value_of_the_wrong_type_is_refused_with_its_origin"
   [[mutant.edit]]
-  from = '''if kind is int and isinstance(raw, int) and not isinstance(raw, bool):'''
-  to = '''if kind is int and isinstance(raw, int):'''
+  from = '''if isinstance(raw, int) and not isinstance(raw, bool):  # TOML's true is not 1'''
+  to = '''if isinstance(raw, int):  # TOML's true is not 1'''
 
 [[mutant]]
 name = "a-relative-vault"
@@ -97,3 +97,36 @@ expect = "test_a_path_may_start_at_home"
   [[mutant.edit]]
   from = '''return Path(raw).expanduser()'''
   to = '''return Path(raw)'''
+
+[[mutant]]
+name = "a-boolean-spelled-any-way"
+file = "src/alfred/core/settings.py"
+expect = "test_a_boolean_is_spelled_as_toml_spells_it"
+  [[mutant.edit]]
+  from = '''_BOOLEANS = {"true": True, "false": False}'''
+  to = '''_BOOLEANS = {"true": True, "false": False, "True": True, "1": True, "yes": True, "on": True, "": False}'''
+
+[[mutant]]
+name = "an-infinite-price"
+file = "src/alfred/core/settings.py"
+expect = "test_a_number_is_finite_and_not_a_boolean"
+  [[mutant.edit]]
+  from = '''and not isinstance(raw, bool) and math.isfinite(raw):'''
+  to = '''and not isinstance(raw, bool):'''
+
+[[mutant]]
+name = "hosted-over-plain-http"
+file = "src/alfred/core/settings.py"
+expect = "test_what_leaves_the_box_leaves_encrypted"
+  [[mutant.edit]]
+  from = '''_web_address("url", self.url, secure=True)'''
+  to = '''_web_address("url", self.url)'''
+
+[[mutant]]
+name = "a-list-of-anything"
+file = "src/alfred/core/settings.py"
+expect = "test_a_list_holds_strings_alone"
+  [[mutant.edit]]
+  from = '''if isinstance(raw, list) and all(isinstance(part, str) for part in typing.cast("list[object]", raw)):'''
+  to = '''if isinstance(raw, list):'''
+

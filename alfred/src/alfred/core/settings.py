@@ -28,6 +28,7 @@ each value is the point of the exercise, and pydantic-settings does not keep it.
 from __future__ import annotations
 
 import dataclasses
+import math
 import os
 import re
 import stat
@@ -38,14 +39,17 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 if typing.TYPE_CHECKING:
-    from collections.abc import Iterator, Mapping
+    from collections.abc import Callable, Iterator, Mapping
 
 __all__ = [
     "ENV_PREFIX",
     "BackupSettings",
     "DatabaseSettings",
+    "GatewaySettings",
+    "HostedSettings",
     "InvalidSettingError",
     "Loaded",
+    "LocalSettings",
     "Secret",
     "Settings",
     "SettingsError",
@@ -58,6 +62,8 @@ _ENV_SEPARATOR = "__"
 _DEFAULT = "default"
 _MAX_PORT = 65_535
 _INTEGER = re.compile(r"-?[0-9]+")  # ASCII only: int() would also take "٥٤٣٢" or " 5432 "
+_DECIMAL = re.compile(r"-?[0-9]+(\.[0-9]+)?")  # and float() "nan", "inf" and "1e999"
+_BOOLEANS = {"true": True, "false": False}  # as TOML writes them, and nothing else
 
 
 class SettingsError(ValueError):
@@ -151,6 +157,65 @@ class BackupSettings:
             raise InvalidSettingError("password_file", f"must be an absolute path: got {str(self.password_file)!r}")
 
 
+def _web_address(key: str, url: str, *, secure: bool = False) -> None:
+    """Refuse ``url`` unless it is an https address, or (unless ``secure``) an http one."""
+    schemes = ("https",) if secure else ("http", "https")
+    if not url.startswith(tuple(f"{scheme}://" for scheme in schemes)):
+        raise InvalidSettingError(key, f"must be an {' or '.join(schemes)} address: got {url!r}")
+
+
+@dataclass(frozen=True)
+class GatewaySettings:
+    """Where the model gateway listens, and what one workflow run may spend."""
+
+    host: str = "127.0.0.1"
+    port: int = 8100
+    run_tokens: int = 2_000_000  # every model call of one run, input and output together: a loop cannot run away
+
+    def __post_init__(self) -> None:
+        if not 0 < self.port <= _MAX_PORT:
+            raise InvalidSettingError("port", f"must be between 1 and {_MAX_PORT}: got {self.port}")
+        if self.run_tokens < 1:
+            raise InvalidSettingError("run_tokens", f"must be at least 1: got {self.run_tokens}")
+
+
+@dataclass(frozen=True)
+class LocalSettings:
+    """The local engine (vLLM, on the box): where it is, and what it runs."""
+
+    url: str = "http://127.0.0.1:8000/v1"
+    model: str = "Qwen/Qwen4-35B-A3B-FP8"
+    weights: str = ""  # the weights' checksum, as A0 pins them: part of every memo key and every log
+
+    def __post_init__(self) -> None:
+        _web_address("url", self.url)
+
+
+@dataclass(frozen=True)
+class HostedSettings:
+    """The hosted engine: public work only, and off until the user turns it on (docs/plan.md, §11.1).
+
+    ``tasks`` is lock 1, the kinds of task that may use it at all. The prices,
+    per million tokens, are the peak ones: a budget errs on the side of caution.
+    """
+
+    enabled: bool = False
+    url: str = "https://openrouter.ai/api/v1"
+    model: str = "deepseek/deepseek-v4.1-flash"
+    weights: str = "DeepSeek-V4.1-Flash-1017"  # the checkpoint the host names: a memo key, as the local weights are
+    key: Secret = field(default_factory=Secret)
+    tasks: tuple[str, ...] = ("research.synthesis", "research.verdict", "extract.public", "judge.public", "code.public")
+    input_dollars: float = 0.30
+    output_dollars: float = 1.20
+    daily_dollars: float = 2.0  # what a day of hosted calls may cost, all told
+
+    def __post_init__(self) -> None:
+        _web_address("url", self.url, secure=True)  # what leaves the box leaves encrypted
+        for key in ("input_dollars", "output_dollars", "daily_dollars"):
+            if getattr(self, key) < 0:
+                raise InvalidSettingError(key, f"must not be negative: got {getattr(self, key)}")
+
+
 @dataclass(frozen=True)
 class Settings:
     """All of Alfred's settings, one section per concern."""
@@ -158,6 +223,9 @@ class Settings:
     database: DatabaseSettings = field(default_factory=DatabaseSettings)
     vault: VaultSettings = field(default_factory=VaultSettings)
     backup: BackupSettings = field(default_factory=BackupSettings)
+    gateway: GatewaySettings = field(default_factory=GatewaySettings)
+    local: LocalSettings = field(default_factory=LocalSettings)
+    hosted: HostedSettings = field(default_factory=HostedSettings)
 
 
 @dataclass(frozen=True)
@@ -287,17 +355,71 @@ def _convert(item: _Assignment, kind: object) -> object:
         if isinstance(item.raw, str):
             return Secret(item.raw)
         raise SettingsError(f"{item.path}, from {item.origin}, must be a string")  # and never show it
-    raw = item.raw
-    if item.textual and kind is int and isinstance(raw, str) and _INTEGER.fullmatch(raw):
-        raw = int(raw)
-    if kind is int and isinstance(raw, int) and not isinstance(raw, bool):  # TOML's true is not 1
+    try:
+        return _CONVERTERS[kind](item.raw, item.textual)
+    except _UnfitError:
+        name = getattr(kind, "__name__", str(kind)) if kind != tuple[str, ...] else "a list of strings"
+        raise SettingsError(f"{item.path}, from {item.origin}, must be {name}: got {item.raw!r}") from None
+    except RuntimeError as error:  # "~someone" with no home directory to expand it to
+        raise SettingsError(f"{item.path}, from {item.origin}: {error}") from None
+
+
+class _UnfitError(Exception):
+    """A raw value its setting's type cannot take."""
+
+
+# Each converter takes a layer's raw value, and whether it is the environment's text to parse.
+
+
+def _integer(raw: object, textual: bool) -> int:  # noqa: FBT001 - called from the table alone
+    if textual and isinstance(raw, str) and _INTEGER.fullmatch(raw):
+        return int(raw)
+    if isinstance(raw, int) and not isinstance(raw, bool):  # TOML's true is not 1
         return raw
-    if kind is str and isinstance(raw, str):
+    raise _UnfitError
+
+
+def _decimal(raw: object, textual: bool) -> float:  # noqa: FBT001 - called from the table alone
+    if textual and isinstance(raw, str) and _DECIMAL.fullmatch(raw):
+        return float(raw)
+    if isinstance(raw, int | float) and not isinstance(raw, bool) and math.isfinite(raw):  # TOML has inf and nan
+        return float(raw)
+    raise _UnfitError
+
+
+def _boolean(raw: object, textual: bool) -> bool:  # noqa: FBT001 - called from the table alone
+    if textual and isinstance(raw, str) and raw in _BOOLEANS:
+        return _BOOLEANS[raw]
+    if isinstance(raw, bool):
         return raw
-    if kind is Path and isinstance(raw, str):
-        try:
-            return Path(raw).expanduser()
-        except RuntimeError as error:  # "~someone" with no home directory to expand it to
-            raise SettingsError(f"{item.path}, from {item.origin}: {error}") from None
-    name = getattr(kind, "__name__", str(kind))
-    raise SettingsError(f"{item.path}, from {item.origin}, must be {name}: got {item.raw!r}")
+    raise _UnfitError
+
+
+def _text(raw: object, _textual: bool) -> str:  # noqa: FBT001 - called from the table alone
+    if isinstance(raw, str):
+        return raw
+    raise _UnfitError
+
+
+def _texts(raw: object, textual: bool) -> tuple[str, ...]:  # noqa: FBT001 - called from the table alone
+    if textual and isinstance(raw, str):  # the environment's list: separated by commas
+        return tuple(part.strip() for part in raw.split(",") if part.strip())
+    if isinstance(raw, list) and all(isinstance(part, str) for part in typing.cast("list[object]", raw)):
+        return tuple(typing.cast("list[str]", raw))
+    raise _UnfitError
+
+
+def _path(raw: object, _textual: bool) -> Path:  # noqa: FBT001 - called from the table alone
+    if isinstance(raw, str):
+        return Path(raw).expanduser()
+    raise _UnfitError
+
+
+_CONVERTERS: dict[object, Callable[[object, bool], object]] = {
+    int: _integer,
+    float: _decimal,
+    bool: _boolean,
+    str: _text,
+    tuple[str, ...]: _texts,
+    Path: _path,
+}

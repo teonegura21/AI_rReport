@@ -15,6 +15,13 @@ dependencies = [
     "pgvector==0.5.1",
     "psycopg[binary]==3.3.9",
     "sqlalchemy[asyncio]==2.1.9",
+    # The model gateway and the engines it calls: an ASGI service (Starlette, served by
+    # uvicorn), whose every upstream request is a JSON body Alfred writes itself (httpx),
+    # under deadlines and cancellation Alfred sets itself (anyio, which both run on).
+    "anyio==4.16.0",
+    "httpx==0.29.0",
+    "starlette==1.10.0",
+    "uvicorn==0.54.0",
 ]
 # PyPI refuses this classifier: the package can never be uploaded by mistake.
 classifiers = ["Private :: Do Not Upload"]

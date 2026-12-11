@@ -37,13 +37,13 @@ def write(path: Path, text: str, *, mode: int = 0o600) -> Path:
 def test_with_no_layers_every_setting_is_its_default() -> None:
     loaded = load(environ={})
     assert loaded.settings == Settings()
-    assert dict(loaded.origins) == dict.fromkeys(
-        [
-            *("database.host", "database.port", "database.name", "database.user", "database.password"),
-            *("vault.root", "backup.repository", "backup.password_file"),
-        ],
-        "default",
-    )
+    expected = {
+        f"{section.name}.{item.name}"
+        for section in dataclasses.fields(Settings)
+        for item in dataclasses.fields(getattr(Settings(), section.name))
+    }
+    assert dict(loaded.origins) == dict.fromkeys(expected, "default")
+    assert "hosted.key" in expected
 
 
 def test_each_layer_overrides_the_one_before_it(tmp_path: Path) -> None:
@@ -88,16 +88,15 @@ def test_variables_without_the_prefix_are_not_alfreds_business() -> None:
 
 def test_describe_shows_each_value_beside_its_origin(tmp_path: Path) -> None:
     file = write(tmp_path / "alfred.toml", '[vault]\nroot = "/srv/vault"\n', mode=0o644)
-    assert load(file=file, environ={"ALFRED_DATABASE__PORT": "5433"}).describe() == [
-        "database.host = '127.0.0.1'  (default)",
-        "database.port = 5433  (env:ALFRED_DATABASE__PORT)",
-        "database.name = 'alfred'  (default)",
-        "database.user = 'alfred'  (default)",
-        "database.password = Secret('')  (default)",
-        f"vault.root = '/srv/vault'  (file:{file})",
-        "backup.repository = ''  (default)",
-        "backup.password_file = '/run/alfred/restic-password'  (default)",
-    ]
+    loaded = load(file=file, environ={"ALFRED_DATABASE__PORT": "5433"})
+    lines = loaded.describe()
+    assert lines[:2] == ["database.host = '127.0.0.1'  (default)", "database.port = 5433  (env:ALFRED_DATABASE__PORT)"]
+    assert "database.password = Secret('')  (default)" in lines
+    assert f"vault.root = '/srv/vault'  (file:{file})" in lines
+    assert "hosted.enabled = False  (default)" in lines
+    tasks = "('research.synthesis', 'research.verdict', 'extract.public', 'judge.public', 'code.public')"
+    assert f"hosted.tasks = {tasks}  (default)" in lines
+    assert len(lines) == len(loaded.origins), "one line per setting"
 
 
 def test_origins_cannot_be_changed_after_loading() -> None:
@@ -268,4 +267,77 @@ def test_the_reference_configuration_is_the_defaults() -> None:
     assert loaded.settings == Settings()
     assert set(loaded.origins.values()) == {f"file:{reference}"} | {"default"}
     written = {path for path, origin in loaded.origins.items() if origin != "default"}
-    assert written == set(loaded.origins) - {"database.password"}, "every setting but the secret is written out"
+    secrets = {"database.password", "hosted.key"}
+    assert written == set(loaded.origins) - secrets, "every setting but the secrets is written out"
+
+
+# --- the gateway's settings: true and false, numbers, lists -------------------------------
+
+
+@pytest.mark.parametrize(("text", "value"), [("true", True), ("false", False)])
+def test_a_boolean_in_the_environment_is_true_or_false(text: str, value: bool) -> None:  # noqa: FBT001
+    assert load(environ={"ALFRED_HOSTED__ENABLED": text}).settings.hosted.enabled is value
+
+
+@pytest.mark.parametrize("text", ["True", "1", "yes", "on", ""])
+def test_a_boolean_is_spelled_as_toml_spells_it(text: str) -> None:
+    with pytest.raises(SettingsError, match=r"hosted\.enabled, from env:ALFRED_HOSTED__ENABLED, must be bool"):
+        load(environ={"ALFRED_HOSTED__ENABLED": text})
+
+
+def test_a_number_may_be_whole_or_decimal_and_from_either_layer(tmp_path: Path) -> None:
+    file = write(tmp_path / "alfred.toml", "[hosted]\ninput_dollars = 1\noutput_dollars = 2.5\n")
+    hosted = load(file=file, environ={"ALFRED_HOSTED__DAILY_DOLLARS": "0.75"}).settings.hosted
+    assert (hosted.input_dollars, hosted.output_dollars, hosted.daily_dollars) == (1.0, 2.5, 0.75)
+    assert isinstance(hosted.input_dollars, float)
+
+
+@pytest.mark.parametrize("toml", ["daily_dollars = inf", "daily_dollars = nan", "daily_dollars = true"])
+def test_a_number_is_finite_and_not_a_boolean(tmp_path: Path, toml: str) -> None:
+    file = write(tmp_path / "alfred.toml", f"[hosted]\n{toml}\n")
+    with pytest.raises(SettingsError, match=r"hosted\.daily_dollars, from file:.*, must be float"):
+        load(file=file, environ={})
+
+
+@pytest.mark.parametrize("text", ["1e3", "nan", "inf", ".5", "1.", " 1"])
+def test_a_number_in_the_environment_is_plain_digits(text: str) -> None:
+    with pytest.raises(SettingsError, match="must be float"):
+        load(environ={"ALFRED_HOSTED__DAILY_DOLLARS": text})
+
+
+def test_a_negative_price_is_refused() -> None:
+    with pytest.raises(SettingsError, match=r"hosted\.daily_dollars, from env:.*, must not be negative"):
+        load(environ={"ALFRED_HOSTED__DAILY_DOLLARS": "-1"})
+
+
+def test_a_list_comes_from_toml_or_from_commas(tmp_path: Path) -> None:
+    file = write(tmp_path / "alfred.toml", '[hosted]\ntasks = ["judge.public"]\n')
+    assert load(file=file, environ={}).settings.hosted.tasks == ("judge.public",)
+    from_env = load(environ={"ALFRED_HOSTED__TASKS": " judge.public, code.public ,"}).settings.hosted.tasks
+    assert from_env == ("judge.public", "code.public")
+    assert load(environ={"ALFRED_HOSTED__TASKS": ""}).settings.hosted.tasks == ()
+
+
+def test_a_list_holds_strings_alone(tmp_path: Path) -> None:
+    file = write(tmp_path / "alfred.toml", '[hosted]\ntasks = ["judge.public", 3]\n')
+    with pytest.raises(SettingsError, match="must be a list of strings"):
+        load(file=file, environ={})
+
+
+def test_what_leaves_the_box_leaves_encrypted() -> None:
+    with pytest.raises(SettingsError, match=r"hosted\.url, from env:.*, must be an https address"):
+        load(environ={"ALFRED_HOSTED__URL": "http://openrouter.ai/api/v1"})
+    with pytest.raises(SettingsError, match=r"local\.url, from env:.*, must be an http or https address"):
+        load(environ={"ALFRED_LOCAL__URL": "127.0.0.1:8000"})
+
+
+def test_the_hosted_key_is_a_secret(tmp_path: Path) -> None:
+    file = write(tmp_path / "alfred.toml", f'[hosted]\nkey = "{CANARY}"\n')
+    with pytest.raises(SettingsError, match=r"hosted\.key is a secret") as caught:
+        load(file=file, environ={})
+    assert CANARY not in str(caught.value)
+
+
+def test_a_run_may_spend_some_tokens() -> None:
+    with pytest.raises(SettingsError, match=r"gateway\.run_tokens, from env:.*, must be at least 1"):
+        load(environ={"ALFRED_GATEWAY__RUN_TOKENS": "0"})
