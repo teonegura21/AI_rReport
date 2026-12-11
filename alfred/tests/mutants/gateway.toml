@@ -1,0 +1,105 @@
+# Mutants of the gateway's local path (alfred.gateway): the memo key, the run's ceiling, what the
+# engine is sent, and what the log and the memo keep. Each bends one rule, and names the test that
+# must fail without it.
+# Run, with a Postgres the tests may use (README, "Building"):
+#   uv run --no-sync python alfred/tests/mutants/mutate.py alfred/tests/mutants/gateway.toml
+
+tests = ["tests/test_gateway.py", "tests/test_gateway_parts.py", "tests/test_gateway_live.py"]
+options = ["--postgres"]
+timeout = 600
+
+# ---- the memo key: the same call, and only the same call ------------------------------------------
+
+[[mutant]]
+name = "the-key-ignores-the-weights"
+file = "src/alfred/gateway/memo.py"
+expect = "test_other_weights_or_another_model_are_another_call"
+  [[mutant.edit]]
+  from = '''        "weights": upstream.weights,'''
+  to = ''''''
+
+[[mutant]]
+name = "the-key-depends-on-streaming"
+file = "src/alfred/gateway/memo.py"
+expect = "test_streaming_and_scheduling_do_not_change_the_answer_so_not_the_key"
+  [[mutant.edit]]
+  from = '''UNKEYED = frozenset({"stream", "stream_options", "priority"})'''
+  to = '''UNKEYED = frozenset({"priority"})'''
+
+[[mutant]]
+name = "the-key-depends-on-key-order"
+file = "src/alfred/gateway/memo.py"
+expect = "test_the_same_request_has_the_same_key_however_its_keys_are_ordered"
+  [[mutant.edit]]
+  from = '''sort_keys=True'''
+  to = '''sort_keys=False'''
+
+[[mutant]]
+name = "a-failed-stream-is-remembered"
+file = "src/alfred/gateway/app.py"
+expect = "test_a_failed_call_is_not_remembered"
+  [[mutant.edit]]
+  from = '''    fresh = call.outcome is CallOutcome.ANSWERED and not call.memo_hit'''
+  to = '''    fresh = not call.memo_hit'''
+
+# ---- the run's ceiling ---------------------------------------------------------------------------
+
+[[mutant]]
+name = "the-ceiling-one-token-late"
+file = "src/alfred/gateway/app.py"
+expect = "test_a_run_that_spent_its_tokens_is_refused"
+  [[mutant.edit]]
+  from = '''        if spent >= self.run_tokens:'''
+  to = '''        if spent > self.run_tokens:'''
+
+# ---- what the engine is sent --------------------------------------------------------------------
+
+[[mutant]]
+name = "no-priority"
+file = "src/alfred/gateway/app.py"
+expect = "test_a_voice_turn_goes_before_an_overnight_batch"
+  [[mutant.edit]]
+  from = '''        sent = {**body, "priority": PRIORITIES[ask.budget]}'''
+  to = '''        sent = dict(body)'''
+
+[[mutant]]
+name = "the-client-says-httpx"
+file = "src/alfred/gateway/engines.py"
+expect = "test_the_client_says_alfred_and_nothing_more"
+  [[mutant.edit]]
+  from = '''        headers = {"user-agent": USER_AGENT, "content-type": "application/json"}'''
+  to = '''        headers = {"content-type": "application/json"}'''
+
+[[mutant]]
+name = "the-client-trusts-the-environment"
+file = "src/alfred/gateway/engines.py"
+expect = "test_the_client_takes_no_proxy_from_the_environment"
+  [[mutant.edit]]
+  from = '''            trust_env=False,'''
+  to = '''            trust_env=True,'''
+
+# ---- streams, and their log ---------------------------------------------------------------------
+
+[[mutant]]
+name = "the-gateways-usage-shown"
+file = "src/alfred/gateway/app.py"
+expect = "test_a_stream_is_passed_on_and_logged_whole"
+  [[mutant.edit]]
+  from = '''                    if is_usage_only(event.chunk) and not ask.usage_asked:'''
+  to = '''                    if False:'''
+
+[[mutant]]
+name = "a-stream-logged-without-its-tokens"
+file = "src/alfred/gateway/app.py"
+expect = "test_a_stream_is_passed_on_and_logged_whole"
+  [[mutant.edit]]
+  from = '''            sent["stream_options"] = {"include_usage": True}  # always: the log counts the tokens'''
+  to = '''            pass'''
+
+[[mutant]]
+name = "a-hung-up-call-goes-unlogged"
+file = "src/alfred/gateway/app.py"
+expect = "test_a_caller_who_hangs_up_mid_stream_stops_the_engine"
+  [[mutant.edit]]
+  from = '''            with anyio.CancelScope(shield=True):'''
+  to = '''            with anyio.CancelScope():'''

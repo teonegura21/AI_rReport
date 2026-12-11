@@ -45,7 +45,7 @@ def test_every_mutant_still_finds_its_code_and_its_test(path: Path) -> None:
         source = (ALFRED / mutant.file).read_text(encoding="utf-8")
         mutated, why = mutate.apply_edits(source, mutant.edits)
         assert mutated is not None, f"{path.stem}/{mutant.name}: {why}"
-        assert re.search(rf"^def {re.escape(mutant.expect)}\(", tests, re.MULTILINE), (
+        assert re.search(rf"^(async )?def {re.escape(mutant.expect)}\(", tests, re.MULTILINE), (
             f"{path.stem}/{mutant.name}: no test is called {mutant.expect}"
         )
 

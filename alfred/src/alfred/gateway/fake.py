@@ -73,6 +73,7 @@ class Reply:
     content: str = ""
     fault: Fault | None = None
     delay: float = 0.0  # seconds before answering
+    pace: float = 0.0  # seconds between the tokens of a stream: time for a caller to hang up mid-answer
     tokens: tuple[Token, ...] | None = None  # the answer's tokens, when log-probabilities matter to a test
 
 
@@ -105,12 +106,18 @@ def echo(body: Body) -> Reply:
 
 @dataclass
 class FakeEngine:
-    """An engine that answers from ``script``, and remembers what it was sent."""
+    """An engine that answers from ``script``, and remembers what it was sent.
+
+    ``aborted`` counts the streams whose caller hung up before their end: what
+    a barge-in must cause, so that the engine stops spending on an answer
+    nobody will hear.
+    """
 
     script: Script = echo
     model: str = "fake"
     dims: int = 8
     received: list[Received] = field(default_factory=list[Received])
+    aborted: int = 0
     app: Starlette = field(init=False, repr=False)
 
     def __post_init__(self) -> None:
@@ -168,24 +175,33 @@ class FakeEngine:
         }
         usage["total_tokens"] = usage["prompt_tokens"] + usage["completion_tokens"]
         if body.get("stream"):
-            return StreamingResponse(self._stream(body, content, finish, usage), media_type="text/event-stream")
+            events = self._stream(body, content, finish, usage, reply.pace)
+            return StreamingResponse(events, media_type="text/event-stream")
         choice: Body = {"index": 0, "message": {"role": "assistant", "content": content}, "finish_reason": finish}
         if body.get("logprobs"):
             choice["logprobs"] = {"content": [_logprob(token, body) for token in tokens]}
         return JSONResponse(self._completion("chat.completion", [choice], usage))
 
-    async def _stream(self, body: Body, content: str, finish: str, usage: Body) -> AsyncIterator[str]:
-        first = {"index": 0, "delta": {"role": "assistant", "content": ""}, "finish_reason": None}
-        yield _event(self._completion("chat.completion.chunk", [first]))
-        for word in words(content):
-            delta = {"index": 0, "delta": {"content": word}, "finish_reason": None}
-            yield _event(self._completion("chat.completion.chunk", [delta]))
-        last: Body = {"index": 0, "delta": {}, "finish_reason": finish}
-        yield _event(self._completion("chat.completion.chunk", [last]))
-        options = typing.cast("Body", body.get("stream_options") or {})
-        if options.get("include_usage"):
-            yield _event(self._completion("chat.completion.chunk", [], usage))
-        yield "data: [DONE]\n\n"
+    async def _stream(self, body: Body, content: str, finish: str, usage: Body, pace: float) -> AsyncIterator[str]:
+        finished = False
+        try:
+            first = {"index": 0, "delta": {"role": "assistant", "content": ""}, "finish_reason": None}
+            yield _event(self._completion("chat.completion.chunk", [first]))
+            for word in words(content):
+                if pace:
+                    await anyio.sleep(pace)
+                delta = {"index": 0, "delta": {"content": word}, "finish_reason": None}
+                yield _event(self._completion("chat.completion.chunk", [delta]))
+            last: Body = {"index": 0, "delta": {}, "finish_reason": finish}
+            yield _event(self._completion("chat.completion.chunk", [last]))
+            options = typing.cast("Body", body.get("stream_options") or {})
+            if options.get("include_usage"):
+                yield _event(self._completion("chat.completion.chunk", [], usage))
+            yield "data: [DONE]\n\n"
+            finished = True
+        finally:
+            if not finished:  # cancelled, or closed: the caller hung up
+                self.aborted += 1
 
     async def _embeddings(self, request: Request) -> Response:
         body = await self._receive(request)
