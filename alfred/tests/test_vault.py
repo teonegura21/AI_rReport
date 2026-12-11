@@ -254,3 +254,18 @@ def test_threads_may_share_a_vault(vault: Vault) -> None:
     assert set(keys) == {blake3(content) for content in contents}
     report = vault.check(grace=0)
     assert (report.files, report.ok) == (len(contents), True)
+
+
+def test_the_command_reports_and_fails_on_a_problem(
+    vault: Vault, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from alfred.store import vault as module  # noqa: PLC0415 - the module, for its command
+
+    key = vault.put_bytes(b"checked by the command").key
+    monkeypatch.setenv("ALFRED_VAULT__ROOT", str(vault.root))
+    assert module.main(["check"]) == 0
+    assert capsys.readouterr().out == f"{vault.root}: 1 files, 22 bytes, 0 problems\n"
+    damage(vault.path(key))
+    assert module.main(["check", "--quick"]) == 0, "names and places are right: only a re-read sees damage"
+    assert module.main(["check"]) == 1
+    assert f"damaged: {vault.path(key)}" in capsys.readouterr().out

@@ -1,0 +1,14 @@
+# Nightly, before the overnight jobs start at 01:00 (docs/plan.md, §2.1), so
+# that the day's captures are kept before the night works on them.
+
+[Unit]
+Description=Alfred: nightly backup
+
+[Timer]
+OnCalendar=*-*-* 00:40
+RandomizedDelaySec=5m
+# A run missed while the box was off happens when it is next on.
+Persistent=true
+
+[Install]
+WantedBy=timers.target

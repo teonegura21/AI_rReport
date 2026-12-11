@@ -15,7 +15,11 @@
 # Alfred's Python and the cockpit:
 #   python      the uv workspace (alfred/, native/): synced from uv.lock unchanged,
 #               then ruff, ruff format, pyright (strict), the layers' contracts
-#               (import-linter) and every test
+#               (import-linter) and every test that needs no server
+#   postgres    the box's own Postgres (deploy/compose/postgres.yml, its first-boot
+#               script, fresh secrets): the schema migrated as Alfred's own role,
+#               then every test that needs Postgres, backups and restore drills
+#               included, with Postgres 18's client tools and restic
 #   web         the cockpit (web/): types, lint, tests and the production build
 # The scripts:
 #   scripts     shellcheck; the mutation tool's tests, including the check that
@@ -222,6 +226,59 @@ jobs:
       - name: alfred-native's tests
         run: uv run --no-sync --directory native pytest
 
+  postgres:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: .
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install dependencies
+        timeout-minutes: 20
+        run: sudo scripts/install-deps-ubuntu.sh
+      # pg_dump refuses a server of a newer major version: the box's client tools are 18's, from
+      # Postgres's own apt repository, first on PATH. And restic, for the backups.
+      - name: Install Postgres 18's client tools, and restic
+        timeout-minutes: 10
+        run: |
+          sudo apt-get install -y -qq postgresql-common
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+          sudo apt-get install -y -qq postgresql-client-18 restic
+          echo /usr/lib/postgresql/18/bin >> "$GITHUB_PATH"
+      - name: Install uv
+        run: pipx install uv==0.11.32
+      - name: Sync the workspace from uv.lock
+        run: uv sync --locked --all-packages
+      # As the box does it (docs/runbooks/storage.md): the container's secrets readable by its
+      # postgres user, in a directory only root may enter; then the compose file, which runs the
+      # first-boot script on the new volume, and waits until the server is healthy.
+      - name: Start Postgres as the box runs it
+        timeout-minutes: 10
+        run: |
+          sudo install -d -m 700 /run/alfred/postgres
+          for secret in postgres_password alfred_password; do
+            openssl rand -hex 24 | sudo tee "/run/alfred/postgres/$secret" > /dev/null
+          done
+          sudo chmod 444 /run/alfred/postgres/postgres_password /run/alfred/postgres/alfred_password
+          docker compose -f deploy/compose/postgres.yml up --detach --wait
+          image=$(docker compose -f deploy/compose/postgres.yml config --images)
+          docker image inspect --format "postgres image: {{index .RepoDigests 0}}" "$image"
+      - name: Migrate the box's database, as Alfred's own role
+        run: |
+          ALFRED_DATABASE__PASSWORD="$(sudo cat /run/alfred/postgres/alfred_password)" \
+            uv run --no-sync python -m alfred.store.migrate upgrade
+      - name: alfred's tests, Postgres's included
+        run: |
+          ALFRED_DATABASE__PASSWORD="$(sudo cat /run/alfred/postgres/postgres_password)" \
+            uv run --no-sync --directory alfred pytest --postgres
+        env:
+          ALFRED_DATABASE__USER: postgres
+          ALFRED_DATABASE__NAME: postgres
+      - name: The server's log, if anything failed
+        if: failure()
+        run: docker compose -f deploy/compose/postgres.yml logs postgres
+
   web:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -255,7 +312,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Lint the shell scripts
-        run: shellcheck --severity=style scripts/*.sh
+        run: shellcheck --severity=style scripts/*.sh deploy/compose/postgres/initdb/*.sh
       - name: Test the mutation tool, and that every mutant still finds its code
         run: python3 -m unittest discover -s native/scripts -p 'test_*.py' -v
       - name: Test the model checksum tool

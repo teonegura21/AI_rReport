@@ -1,0 +1,11 @@
+# Monthly: the first Sunday of each month, after lunch, when nothing else runs.
+
+[Unit]
+Description=Alfred: monthly restore drill
+
+[Timer]
+OnCalendar=Sun *-*-01..07 13:20
+Persistent=true
+
+[Install]
+WantedBy=timers.target

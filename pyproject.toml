@@ -67,6 +67,7 @@ known-first-party = ["alfred", "alfred_native"]
     "S101",     # tests assert
     "PLR2004",  # and compare with the values they expect
     "INP001",   # test directories are not packages
+    "PLR0917",  # pytest passes fixtures by name, however many a test takes
 ]
 
 # ---- types -----------------------------------------------------------------

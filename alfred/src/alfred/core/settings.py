@@ -42,6 +42,7 @@ if typing.TYPE_CHECKING:
 
 __all__ = [
     "ENV_PREFIX",
+    "BackupSettings",
     "DatabaseSettings",
     "InvalidSettingError",
     "Loaded",
@@ -134,11 +135,29 @@ class VaultSettings:
 
 
 @dataclass(frozen=True)
+class BackupSettings:
+    """Where restic keeps the backups, and the file that holds the repository's password.
+
+    The repository names a place ("/srv/backup/alfred", "sftp:backup@nas:/alfred",
+    "s3:https://..."), never a credential: a backend's keys come from its own
+    variables, in the secrets. Empty until the box has somewhere to back up to.
+    """
+
+    repository: str = ""
+    password_file: Path = Path("/run/alfred/restic-password")
+
+    def __post_init__(self) -> None:
+        if not self.password_file.is_absolute():
+            raise InvalidSettingError("password_file", f"must be an absolute path: got {str(self.password_file)!r}")
+
+
+@dataclass(frozen=True)
 class Settings:
     """All of Alfred's settings, one section per concern."""
 
     database: DatabaseSettings = field(default_factory=DatabaseSettings)
     vault: VaultSettings = field(default_factory=VaultSettings)
+    backup: BackupSettings = field(default_factory=BackupSettings)
 
 
 @dataclass(frozen=True)

@@ -23,26 +23,33 @@ holds voice notes and documents, the most personal data Alfred has.
 The vault is synchronous. Its work is the disk's and BLAKE3's, both of which
 release the GIL, so async code calls it through ``asyncio.to_thread`` and
 threads may share one Vault.
+
+From a shell, ``python -m alfred.store.vault check [--quick]`` checks the vault
+the settings name: every file, re-read and hashed, or with --quick only names
+and places. It exits 1 if it finds a problem.
 """
 
 from __future__ import annotations
 
+import argparse
 import enum
 import os
 import re
+import sys
 import tempfile
 import time
 import typing
 from dataclasses import dataclass
 from pathlib import Path
 
+from alfred.core import settings
 from alfred_native.hashing import Blake3
 
 if typing.TYPE_CHECKING:
     import io
-    from collections.abc import Buffer, Iterable, Iterator
+    from collections.abc import Buffer, Iterable, Iterator, Sequence
 
-__all__ = ["Fault", "NotInVaultError", "Outcome", "Problem", "Report", "Stored", "Vault", "VaultKey"]
+__all__ = ["Fault", "NotInVaultError", "Outcome", "Problem", "Report", "Stored", "Vault", "VaultKey", "main"]
 
 _CHUNK = 1 << 20  # 1 MiB: large enough that Python's share of the work vanishes
 _KEY = re.compile(r"[0-9a-f]{64}")
@@ -142,6 +149,11 @@ class Vault:
     def root(self) -> Path:
         return self._root
 
+    @property
+    def temporaries(self) -> Path:
+        """Where puts write before their rename: never part of the vault, nor of a backup of it."""
+        return self._root / _TEMPORARY
+
     def path(self, key: VaultKey) -> Path:
         """Where the file for ``key`` is, or would be: read it, never write it."""
         return self._root / key[:2] / key[2:4] / key
@@ -162,7 +174,7 @@ class Vault:
         Each chunk may be any contiguous buffer; one of wider items (an array of
         ints) is kept as its bytes. If ``chunks`` raises, nothing is kept.
         """
-        temporaries = self._root / _TEMPORARY
+        temporaries = self.temporaries
         _make_directories(temporaries)
         descriptor, name = tempfile.mkstemp(prefix="put-", dir=temporaries)
         temporary = Path(name)
@@ -300,3 +312,25 @@ def _sync_directory(directory: Path) -> None:
         os.fsync(descriptor)
     finally:
         os.close(descriptor)
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    """Check the vault the settings name; print what was found; return 1 if anything is wrong."""
+    parser = argparse.ArgumentParser(
+        prog="python -m alfred.store.vault", description="Check the vault: every file whole, and in its place."
+    )
+    parser.add_argument("command", choices=["check"])
+    parser.add_argument("--quick", action="store_true", help="names and places only: do not re-read every file")
+    parser.add_argument("--config", type=Path, help="alfred.toml")
+    parser.add_argument("--secrets", type=Path, help="the decrypted secrets file")
+    arguments = parser.parse_args(argv)
+    root = settings.load(file=arguments.config, secrets=arguments.secrets).settings.vault.root
+    report = Vault(root).check(rehash=not arguments.quick)
+    lines = [f"{root}: {report.files} files, {report.size} bytes, {len(report.problems)} problems"]
+    lines += [f"  {problem.fault}: {problem.path}" for problem in report.problems]
+    sys.stdout.write("\n".join(lines) + "\n")
+    return 0 if report.ok else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

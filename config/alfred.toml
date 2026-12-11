@@ -1,0 +1,25 @@
+# Alfred's settings, as the code defaults them (alfred.core.settings): every
+# one written out, so that this file is the reference. A test holds it equal to
+# the defaults (alfred/tests/test_settings.py).
+#
+# On the box: copy it to /etc/alfred/alfred.toml and change what differs.
+# Layers override it in turn: the secrets file (/run/alfred/secrets.toml), then
+# ALFRED_<SECTION>__<KEY> variables. A secret never goes here: the loader
+# refuses one in this file.
+
+[database]
+host = "127.0.0.1"
+port = 5432
+name = "alfred"
+user = "alfred"
+# password: in the secrets file, as [database] password = "..."
+
+[vault]
+# Where the originals are kept: an absolute path, on the box's second NVMe disk.
+root = "/var/lib/alfred/vault"
+
+[backup]
+# Where restic keeps the backups: a directory, or "sftp:user@host:/path", "s3:https://...".
+# Empty: no backups yet. A backend's keys belong in the secrets, never here.
+repository = ""
+password_file = "/run/alfred/restic-password"

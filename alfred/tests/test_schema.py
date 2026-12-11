@@ -75,3 +75,14 @@ def test_each_python_enum_holds_its_types_values_in_order(db: sa.Engine) -> None
     with db.connect() as connection:
         in_database = {name: list(values) for name, values in connection.execute(sa.text(query))}
     assert in_python == in_database
+
+
+def test_the_command_moves_the_database_the_settings_name(
+    empty_db: sa.Engine, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("ALFRED_DATABASE__NAME", empty_db.url.database or "")
+    assert migrate.main(["upgrade"]) == 0
+    assert capsys.readouterr().out.endswith(f"is at {migrate.head()} (the newest is {migrate.head()})\n")
+    assert migrate.main(["downgrade", migrate.BASE]) == 0
+    assert f"is at {migrate.BASE}" in capsys.readouterr().out
+    assert migrate.current(empty_db) is None

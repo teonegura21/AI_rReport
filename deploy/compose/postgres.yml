@@ -1,0 +1,72 @@
+# Postgres for Alfred: 18, with pgvector 1.0, on the box (docs/runbooks/storage.md).
+#
+#   docker compose -f deploy/compose/postgres.yml up -d
+#
+# The image is pinned by digest, as every image is (docs/plan.md, §11.2): a tag
+# can be moved under us, a digest names the bytes. CI runs the same image, by
+# the same digest (.github/workflows/ci.yml, python-postgres).
+#
+# Postgres listens on the host's loopback alone: the host's own tools (the
+# nightly backup) reach it there, Alfred's services through the compose
+# network, and nothing on any other machine.
+
+name: alfred
+
+services:
+  postgres:
+    image: pgvector/pgvector:1.0.0-pg18-trixie
+    restart: unless-stopped
+    environment:
+      # The superuser's: for the first boot, the restore drill and upgrades. Alfred signs in as alfred.
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
+      # The builtin C.UTF-8 collation does not change when the system's glibc does, so no text
+      # index goes stale on an upgrade of the OS. Data checksums are on by default since 18.
+      POSTGRES_INITDB_ARGS: --encoding=UTF8 --locale-provider=builtin --builtin-locale=C.UTF-8
+    secrets: [postgres_password, alfred_password]
+    volumes:
+      - postgres:/var/lib/postgresql  # 18's images keep the cluster at /var/lib/postgresql/18/docker
+      - ./postgres/initdb:/docker-entrypoint-initdb.d:ro  # run once, on an empty volume
+    ports:
+      - "127.0.0.1:5432:5432"
+    # Parallel queries and HNSW builds use shared memory beyond Docker's default of 64 MB.
+    shm_size: 2gb
+    # A starting point for the box (192 GB of RAM, NVMe), shared with the models and the vault's page
+    # cache; A0 measures and A20 tunes. maintenance_work_mem is what keeps an HNSW build in memory.
+    command:
+      - postgres
+      - -c
+      - shared_buffers=8GB
+      - -c
+      - effective_cache_size=48GB
+      - -c
+      - work_mem=64MB
+      - -c
+      - maintenance_work_mem=8GB
+      - -c
+      - max_parallel_maintenance_workers=8
+      - -c
+      - random_page_cost=1.1
+      - -c
+      - max_wal_size=8GB
+      - -c
+      - wal_compression=zstd
+      - -c
+      - checkpoint_timeout=15min
+    healthcheck:
+      # Over TCP: on first boot the image runs its init scripts on a socket-only server, then
+      # restarts. Only the real server listens on TCP, so healthy means it, not the interlude.
+      test: ["CMD", "pg_isready", "--host=127.0.0.1", "--username=postgres", "--dbname=alfred"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 60s
+    stop_grace_period: 2m  # the image stops with SIGINT, a fast shutdown: time for its checkpoint
+
+secrets:
+  postgres_password:
+    file: /run/alfred/postgres/postgres_password
+  alfred_password:
+    file: /run/alfred/postgres/alfred_password
+
+volumes:
+  postgres: {}

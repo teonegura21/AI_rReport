@@ -38,7 +38,10 @@ def test_with_no_layers_every_setting_is_its_default() -> None:
     loaded = load(environ={})
     assert loaded.settings == Settings()
     assert dict(loaded.origins) == dict.fromkeys(
-        ["database.host", "database.port", "database.name", "database.user", "database.password", "vault.root"],
+        [
+            *("database.host", "database.port", "database.name", "database.user", "database.password"),
+            *("vault.root", "backup.repository", "backup.password_file"),
+        ],
         "default",
     )
 
@@ -92,6 +95,8 @@ def test_describe_shows_each_value_beside_its_origin(tmp_path: Path) -> None:
         "database.user = 'alfred'  (default)",
         "database.password = Secret('')  (default)",
         f"vault.root = '/srv/vault'  (file:{file})",
+        "backup.repository = ''  (default)",
+        "backup.password_file = '/run/alfred/restic-password'  (default)",
     ]
 
 
@@ -255,3 +260,12 @@ def test_a_value_outside_any_section_is_refused(tmp_path: Path) -> None:
     file = write(tmp_path / "alfred.toml", "port = 5433\n")
     with pytest.raises(SettingsError, match=r"port must be a \[section\] of settings"):
         load(file=file, environ={})
+
+
+def test_the_reference_configuration_is_the_defaults() -> None:
+    reference = Path(__file__).parents[2] / "config" / "alfred.toml"
+    loaded = load(file=reference, environ={})
+    assert loaded.settings == Settings()
+    assert set(loaded.origins.values()) == {f"file:{reference}"} | {"default"}
+    written = {path for path, origin in loaded.origins.items() if origin != "default"}
+    assert written == set(loaded.origins) - {"database.password"}, "every setting but the secret is written out"
