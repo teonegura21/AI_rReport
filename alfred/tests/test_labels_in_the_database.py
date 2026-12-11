@@ -475,7 +475,7 @@ def test_a_segment_is_exactly_its_span_and_in_nfc(rows: Rows) -> None:
     artifact = rows.artifact(rows.source())
     with rows.refused("segment_position_is_the_text"):
         rows.insert(schema.segment, artifact_id=artifact, ordinal=7, text=TEXT, position_start=0, position_end=3)
-    decomposed = "Créatine"  # e and a combining acute: NFC composes them
+    decomposed = "Cre\u0301atine"  # e and a combining acute: NFC composes them
     with rows.refused("segment_text_check"):
         rows.insert(
             schema.segment,

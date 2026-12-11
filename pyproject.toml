@@ -50,6 +50,7 @@ ignore = [
     "D103",    # where a name and its types say it all; modules, classes and packages do
     "D105",
     "D107",
+    "PLR0913", # keyword-only arguments name themselves at every call; PLR0917 caps the positional ones
     "EM101",   # an exception's message may be written where it is raised
     "EM102",
     "TRY003",

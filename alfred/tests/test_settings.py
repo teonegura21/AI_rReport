@@ -148,7 +148,7 @@ def test_a_value_of_the_wrong_type_is_refused_with_its_origin(tmp_path: Path, to
         load(file=file, environ={})
 
 
-@pytest.mark.parametrize("text", ["54x", " 5432", "5432 ", "٥٤٣٢", "", "5.0", "0x10"])
+@pytest.mark.parametrize("text", ["54x", " 5432", "5432 ", "\u0665\u0664\u0663\u0662", "", "5.0", "0x10"])
 def test_a_number_in_the_environment_is_plain_ascii_digits(text: str) -> None:
     with pytest.raises(SettingsError, match=r"database\.port, from env:ALFRED_DATABASE__PORT, must be int"):
         load(environ={"ALFRED_DATABASE__PORT": text})
