@@ -32,6 +32,9 @@ testpaths = ["tests"]
 # importlib: tests import the installed package, never the source directory.
 addopts = ["--import-mode=importlib", "--strict-markers", "--strict-config", "-ra"]
 xfail_strict = true
+markers = ["postgres: needs a Postgres server, so runs only with --postgres (tests/conftest.py)"]
+# A warning fails the test that raised it: a deprecation is fixed when it appears, not when it breaks.
+filterwarnings = ["error"]
 
 [build-system]
 requires = ["uv_build==0.11.32"]
