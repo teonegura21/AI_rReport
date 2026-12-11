@@ -79,11 +79,12 @@ class Reply:
 
 @dataclass(frozen=True)
 class Received:
-    """A request as it arrived: where, its headers (lowercase names), its body."""
+    """A request as it arrived: where, its headers (lowercase names), its body, and the bytes it came as."""
 
     path: str
     headers: dict[str, str]
     body: Body
+    raw: bytes
 
 
 type Script = Callable[[Body], Reply]
@@ -144,15 +145,16 @@ class FakeEngine:
         return [request.body for request in self.received if request.path == path]
 
     async def _receive(self, request: Request) -> Body | Response:
+        raw = await request.body()
         try:
-            body = await request.json()
+            body = json.loads(raw)
         except json.JSONDecodeError:
             return _error(HTTPStatus.BAD_REQUEST, "the body is not JSON")
         if not isinstance(body, dict):
             return _error(HTTPStatus.BAD_REQUEST, "the body is not a JSON object")
         body = typing.cast("Body", body)
         headers = {name.lower(): value for name, value in request.headers.items()}
-        self.received.append(Received(path=request.url.path, headers=headers, body=body))
+        self.received.append(Received(path=request.url.path, headers=headers, body=body, raw=raw))
         return body
 
     async def _chat(self, request: Request) -> Response:

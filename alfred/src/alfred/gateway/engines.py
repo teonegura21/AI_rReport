@@ -75,11 +75,13 @@ class Upstream:
         *,
         weights: str = "",
         key: Secret | None = None,
+        proxy: str | None = None,
         transport: httpx.AsyncBaseTransport | None = None,
     ) -> None:
         self.engine = engine
         self.model = model
         self.weights = weights
+        self.endpoint = f"{url.rstrip('/')}/chat/completions"  # where a request goes: what an audit row records
         headers = {"user-agent": USER_AGENT, "content-type": "application/json"}
         if key is not None and key.reveal():
             headers["authorization"] = f"Bearer {key.reveal()}"
@@ -87,6 +89,7 @@ class Upstream:
             base_url=url.rstrip("/") + "/",
             headers=headers,
             transport=transport,
+            proxy=proxy or None,  # the one the settings name, if any: never the environment's
             trust_env=False,
             timeout=httpx.Timeout(10.0, read=None),  # connecting, writing, pooling: 10 s; reading: the deadline
             follow_redirects=False,

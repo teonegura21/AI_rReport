@@ -47,7 +47,9 @@ weights = "DeepSeek-V4.1-Flash-1017"
 # key: in the secrets file, as [hosted] key = "..."
 # Lock 1: the only kinds of task that may use it at all.
 tasks = ["research.synthesis", "research.verdict", "extract.public", "judge.public", "code.public"]
-# Dollars per million tokens, at peak price; and what a day of hosted calls may cost.
+# Dollars per million tokens, at peak price; and what any 24 hours of hosted calls may cost.
 input_dollars = 0.3
 output_dollars = 1.2
 daily_dollars = 2.0
+# The egress proxy hosted calls leave through (deploy/compose/egress.yml); empty: direct.
+proxy = ""

@@ -1,0 +1,163 @@
+# Mutants of the hosted path (alfred.gateway, alfred.store.hosted): the locks that decide what may
+# leave the box, what a rendered request may carry, the record, and the cost. Each bends one rule,
+# and names the test that must fail without it.
+# Run, with a Postgres the tests may use (README, "Building"):
+#   uv run --no-sync python alfred/tests/mutants/mutate.py alfred/tests/mutants/gateway_hosted.toml
+
+tests = ["tests/test_gateway_hosted.py"]
+options = ["--postgres"]
+timeout = 900
+
+# ---- lock 1: the tasks that may leave -------------------------------------------------------------
+
+[[mutant]]
+name = "lock-1-open"
+file = "src/alfred/gateway/app.py"
+expect = "test_a_task_not_allowed_off_the_box_is_answered_on_it"
+  [[mutant.edit]]
+  from = '''        if ask.task not in self.hosted.tasks:'''
+  to = '''        if False:'''
+
+[[mutant]]
+name = "a-template-serves-any-task"
+file = "src/alfred/gateway/app.py"
+expect = "test_a_template_serves_one_task_and_a_pack_must_fit_it"
+  [[mutant.edit]]
+  from = '''        if template.task != asked.task:'''
+  to = '''        if False:'''
+
+# ---- lock 3: rendered by the gateway, from public rows alone --------------------------------------
+
+[[mutant]]
+name = "free-text-carried"
+file = "src/alfred/gateway/protocol.py"
+expect = "test_a_rendered_request_carries_nothing_that_could_hold_text"
+  [[mutant.edit]]
+  from = '''    unknown = sorted(set(parameters) - set(RENDER_PARAMETERS))'''
+  to = '''    unknown = []'''
+
+[[mutant]]
+name = "any-value-as-a-number"
+file = "src/alfred/gateway/protocol.py"
+expect = "test_a_rendered_request_carries_nothing_that_could_hold_text"
+  [[mutant.edit]]
+  from = '''        if not number or (kind is int and not isinstance(value, int)) or not math.isfinite(value):'''
+  to = '''        if False:'''
+
+[[mutant]]
+name = "a-stream-quietly-answered-whole"
+file = "src/alfred/gateway/protocol.py"
+expect = "test_a_rendered_request_carries_nothing_that_could_hold_text"
+  [[mutant.edit]]
+  from = '''    if parameters.pop("stream", False) is not False:'''
+  to = '''    if parameters.pop("stream", False) is None:'''
+
+[[mutant]]
+name = "a-pack-section-quietly-dropped"
+file = "src/alfred/gateway/render.py"
+expect = "test_a_template_serves_one_task_and_a_pack_must_fit_it"
+  [[mutant.edit]]
+  from = '''    if unnamed:'''
+  to = '''    if False:'''
+
+[[mutant]]
+name = "a-changed-template-loads"
+file = "src/alfred/gateway/render.py"
+expect = "test_a_template_that_is_not_the_one_its_version_names_does_not_load"
+  [[mutant.edit]]
+  from = '''    if _manifest().get(ref) != hasher.hexdigest():'''
+  to = '''    if False:'''
+
+[[mutant]]
+name = "the-gateway-trusts-the-pack"
+file = "src/alfred/gateway/app.py"
+expect = "test_a_personal_row_keeps_its_pack_home"
+  [[mutant.edit]]
+  from = '''        if private or pack.label is not Label.PUBLIC:'''
+  to = '''        if False:'''
+
+# ---- lock 4: on the record before a byte leaves -----------------------------------------------------
+
+[[mutant]]
+name = "sent-without-admission"
+file = "src/alfred/gateway/app.py"
+expect = "test_a_public_pack_goes_out_rendered_on_the_record_and_costed"
+  [[mutant.edit]]
+  from = '''            audit_id = await self.store(hosted.admit, admission)  # committed: on the record before a byte leaves'''
+  to = '''            audit_id = None'''
+
+[[mutant]]
+name = "a-refusal-off-the-record"
+file = "src/alfred/gateway/app.py"
+expect = "test_a_personal_row_keeps_its_pack_home"
+  [[mutant.edit]]
+  from = '''        if fallback.refused and self.hosted is not None:'''
+  to = '''        if False:'''
+
+[[mutant]]
+name = "a-fault-taken-for-a-refusal"
+file = "src/alfred/store/hosted.py"
+expect = "test_an_admission_that_breaks_a_rule_of_its_own_is_a_fault_not_a_refusal"
+  [[mutant.edit]]
+  from = '''        if sqlstate not in {lock.value for lock in Lock}:
+            raise'''
+  to = '''        if sqlstate not in {lock.value for lock in Lock}:
+            raise HostedRefusalError(Lock.NOT_PUBLIC, "any error at all") from None'''
+
+# ---- the far side: failures, the memo, the key, and the cost -----------------------------------------
+
+[[mutant]]
+name = "a-hosted-failure-falls-back"
+file = "src/alfred/gateway/app.py"
+expect = "test_a_hosted_failure_is_an_error_on_the_record_not_a_fallback"
+  [[mutant.edit]]
+  from = '''            return _failed(failure, {CALL: str(await self.store(_settle, call)), **headers})'''
+  to = '''            return _Fallback(failure.message, refused=False)'''
+
+[[mutant]]
+name = "a-refused-request-billed"
+file = "src/alfred/gateway/app.py"
+expect = "test_a_hosted_failure_is_an_error_on_the_record_not_a_fallback"
+  [[mutant.edit]]
+  from = '''            dollars = reserved if failure.outcome is CallOutcome.TIMED_OUT else Decimal(0)'''
+  to = '''            dollars = reserved'''
+
+[[mutant]]
+name = "the-hosted-memo-forgotten"
+file = "src/alfred/gateway/app.py"
+expect = "test_a_runs_hosted_call_asked_again_sends_nothing"
+  [[mutant.edit]]
+  from = '''        if ask.run_id is not None and (answered := await self._from_the_run(log, ask.run_id, key)) is not None:'''
+  to = '''        if False and (answered := await self._from_the_run(log, ask.run_id or "", key)) is not None:'''
+
+[[mutant]]
+name = "the-key-never-sent"
+file = "src/alfred/gateway/engines.py"
+expect = "test_a_public_pack_goes_out_rendered_on_the_record_and_costed"
+  [[mutant.edit]]
+  from = '''        if key is not None and key.reveal():'''
+  to = '''        if False:'''
+
+[[mutant]]
+name = "an-answer-uncapped"
+file = "src/alfred/gateway/app.py"
+expect = "test_an_answer_is_as_long_as_the_template_allows_at_most"
+  [[mutant.edit]]
+  from = '''        max_tokens = min(int(asked.parameters.get("max_tokens", template.max_tokens)), template.max_tokens)'''
+  to = '''        max_tokens = int(asked.parameters.get("max_tokens", template.max_tokens))'''
+
+[[mutant]]
+name = "the-reserve-forgets-the-answer"
+file = "src/alfred/gateway/app.py"
+expect = "test_what_a_request_may_reserve_is_the_most_it_can_cost"
+  [[mutant.edit]]
+  from = '''        dollars = (len(content) * self.input_dollars + max_tokens * self.output_dollars) / _MILLION'''
+  to = '''        dollars = (len(content) * self.input_dollars) / _MILLION'''
+
+[[mutant]]
+name = "the-prices-swapped"
+file = "src/alfred/gateway/app.py"
+expect = "test_a_public_pack_goes_out_rendered_on_the_record_and_costed"
+  [[mutant.edit]]
+  from = '''            int(usage["prompt_tokens"]) * self.input_dollars + int(usage["completion_tokens"]) * self.output_dollars'''
+  to = '''            int(usage["prompt_tokens"]) * self.output_dollars + int(usage["completion_tokens"]) * self.input_dollars'''

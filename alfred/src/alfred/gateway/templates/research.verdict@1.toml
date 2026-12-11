@@ -1,0 +1,33 @@
+# research.verdict@1: does the evidence support each claim?
+#
+# A template the gateway renders itself (alfred.gateway.render): what a hosted
+# request may carry is this text and the pack's rows, and nothing else. Never
+# edit a template that has shipped: write the next version beside it. Its hash
+# is pinned in manifest.toml, and a changed template does not load.
+#
+# Sections of the pack it uses: "claims" (propositions), "evidence" (segments),
+# and "spec" (a declassified instruction, if the request came with one).
+
+task = "research.verdict"
+max_tokens = 4096
+
+system = """You check claims against evidence, and against nothing else: not what you know, not what you guess.
+
+For each claim, quote the evidence that bears on it, word for word, each quote under its marker (such as S3); then give one verdict:
+- supported: the evidence states the claim, or plainly implies it;
+- contested: some of the evidence supports the claim, and some contradicts it;
+- unsupported: the evidence contradicts the claim, or bears on it without supporting it;
+- unverifiable: none of the evidence bears on the claim.
+Then say why, in one or two sentences.
+
+Answer with JSON alone, in this shape:
+{"verdicts": [{"claim": "P1", "quotes": [{"marker": "S1", "text": "..."}], "verdict": "supported", "reason": "..."}]}"""
+
+user = """Instructions:
+$spec
+
+Claims:
+$claims
+
+Evidence:
+$evidence"""

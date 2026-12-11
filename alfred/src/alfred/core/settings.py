@@ -197,6 +197,8 @@ class HostedSettings:
 
     ``tasks`` is lock 1, the kinds of task that may use it at all. The prices,
     per million tokens, are the peak ones: a budget errs on the side of caution.
+    ``proxy`` is the egress proxy a hosted call leaves through; empty, it goes
+    direct. It is never taken from the environment (alfred.gateway.engines).
     """
 
     enabled: bool = False
@@ -207,10 +209,13 @@ class HostedSettings:
     tasks: tuple[str, ...] = ("research.synthesis", "research.verdict", "extract.public", "judge.public", "code.public")
     input_dollars: float = 0.30
     output_dollars: float = 1.20
-    daily_dollars: float = 2.0  # what a day of hosted calls may cost, all told
+    daily_dollars: float = 2.0  # what any 24 hours of hosted calls may cost, all told (m0002's admission)
+    proxy: str = ""
 
     def __post_init__(self) -> None:
         _web_address("url", self.url, secure=True)  # what leaves the box leaves encrypted
+        if self.proxy:
+            _web_address("proxy", self.proxy)
         for key in ("input_dollars", "output_dollars", "daily_dollars"):
             if getattr(self, key) < 0:
                 raise InvalidSettingError(key, f"must not be negative: got {getattr(self, key)}")

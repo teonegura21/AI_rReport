@@ -331,6 +331,14 @@ def test_what_leaves_the_box_leaves_encrypted() -> None:
         load(environ={"ALFRED_LOCAL__URL": "127.0.0.1:8000"})
 
 
+def test_a_hosted_call_goes_direct_or_through_the_proxy_named() -> None:
+    assert load(environ={}).settings.hosted.proxy == ""
+    proxied = load(environ={"ALFRED_HOSTED__PROXY": "http://127.0.0.1:3128"}).settings.hosted
+    assert proxied.proxy == "http://127.0.0.1:3128"
+    with pytest.raises(SettingsError, match=r"hosted\.proxy, from env:.*, must be an http or https address"):
+        load(environ={"ALFRED_HOSTED__PROXY": "socks5://127.0.0.1:1080"})
+
+
 def test_the_hosted_key_is_a_secret(tmp_path: Path) -> None:
     file = write(tmp_path / "alfred.toml", f'[hosted]\nkey = "{CANARY}"\n')
     with pytest.raises(SettingsError, match=r"hosted\.key is a secret") as caught:

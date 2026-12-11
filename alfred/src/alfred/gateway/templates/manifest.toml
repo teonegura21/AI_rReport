@@ -1,0 +1,7 @@
+# The templates the gateway renders, each pinned by the BLAKE3 of its bytes (alfred.gateway.render).
+# A template that does not match its pin does not load: never edit one that has shipped; write its
+# next version beside it, and pin that. tests/test_gateway_hosted.py checks that every template here
+# exists and matches, and that every template file is pinned.
+
+[templates]
+"research.verdict@1" = "c26303c52950eebf7a813e8f118332dd95f123fe38dd76e58fc20b45b9afed44"
