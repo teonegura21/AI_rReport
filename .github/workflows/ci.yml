@@ -263,7 +263,8 @@ jobs:
           sudo chmod 444 /run/alfred/postgres/postgres_password /run/alfred/postgres/alfred_password
           docker compose -f deploy/compose/postgres.yml up --detach --wait
           image=$(docker compose -f deploy/compose/postgres.yml config --images)
-          docker image inspect --format "postgres image: {{index .RepoDigests 0}}" "$image"
+          # Its digest, to pin by, and when it was built: images keep the two-week cooldown by hand (ADR-A018).
+          docker image inspect --format "postgres image: {{index .RepoDigests 0}}, built {{.Created}}" "$image"
       - name: Migrate the box's database, as Alfred's own role
         run: |
           ALFRED_DATABASE__PASSWORD="$(sudo cat /run/alfred/postgres/alfred_password)" \
