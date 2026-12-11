@@ -25,6 +25,7 @@ from alfred.store import schema
 from alfred.store.vocabulary import (
     ArtifactKind,
     Assigner,
+    BudgetClass,
     CaptureVia,
     EntityType,
     FactKind,
@@ -93,6 +94,11 @@ FLOORS = {
         SELECT f.id FROM user_fact f WHERE f.label < 'personal' OR f.label < ANY (
             SELECT a.label FROM user_fact_evidence e JOIN assertion a ON a.id = e.assertion_id
             WHERE e.user_fact_id = f.id)""",
+    "a context pack is above every row it names (m0002)": """
+        SELECT p.id FROM context_pack p JOIN context_pack_item i ON i.pack_id = p.id
+        LEFT JOIN node n ON n.id = i.node_id LEFT JOIN segment s ON s.id = i.segment_id
+        LEFT JOIN declassification d ON d.id = i.declassification_id
+        WHERE p.label < coalesce(n.label, s.label, d.label)""",
     "an embedding's label is its parent's": """
         SELECT e.segment_id FROM segment_embedding e JOIN segment s ON s.id = e.segment_id WHERE e.label <> s.label
         UNION ALL SELECT e.proposition_id FROM proposition_embedding e JOIN proposition p ON p.id = e.proposition_id
@@ -272,6 +278,17 @@ class Rows:
         for cited in evidence:
             self.insert(schema.user_fact_evidence, user_fact_id=fact, assertion_id=cited)
         return fact
+
+    def pack(self, rows: list[tuple[str, uuid.UUID]]) -> uuid.UUID:
+        """Make a context pack of ``rows``, each named by its column: ("segment_id", id) or ("node_id", id)."""
+        pack = self.insert(schema.context_pack, budget=BudgetClass.NORMAL)
+        for ordinal, (column, row) in enumerate(rows):
+            self.connection.execute(
+                sa.insert(schema.context_pack_item).values(
+                    pack_id=pack, ordinal=ordinal, section="evidence", ref=f"S{ordinal + 1}", **{column: row}
+                )
+            )
+        return pack
 
 
 @pytest.fixture
@@ -510,6 +527,9 @@ def worlds(draw: st.DrawFn) -> dict[str, typing.Any]:
         "facts": draw(
             st.lists(st.tuples(st.sampled_from([PERSONAL, SECRET]), st.lists(INDEX, max_size=2)), max_size=2)
         ),
+        "packs": draw(
+            st.lists(st.lists(st.tuples(st.sampled_from(["segment", "node"]), INDEX), max_size=3), max_size=2)
+        ),
     }
 
 
@@ -558,6 +578,9 @@ def build(rows: Rows, world: dict[str, typing.Any]) -> dict[str, list[uuid.UUID]
             rows.relation(*ends, picks(made["segment"], cited))
     made["fact"] = [rows.user_fact(picks(made["assertion"], cited), label) for label, cited in world["facts"]]
     made["node"] = [*nodes, *made["fact"]]
+    made["pack"] = [
+        rows.pack([(f"{kind}_id", pick(made[kind], index)) for kind, index in items]) for items in world["packs"]
+    ]
     return made
 
 

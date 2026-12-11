@@ -4,9 +4,10 @@ The schema itself is the SQL of the migrations (migrations/versions/*.sql),
 which is what a reviewer reads; these mirror it, table for table and column
 for column, and tests/test_schema.py fails the moment the two disagree.
 
-A column the database fills is marked ``FetchedValue``: a default, or a
-parent's label copied in by a trigger (m0001's "<table>_takes_parents_labels"). Leave such
-columns out of an INSERT; the database knows better than the caller.
+A column the database fills is marked ``FetchedValue``: a default, a parent's
+label copied in by a trigger (m0001's "<table>_takes_parents_labels"), or what
+the hosted audit's admission fills in (m0002's "hosted_audit_admits"). Leave
+such columns out of an INSERT; the database knows better than the caller.
 """
 
 from __future__ import annotations
@@ -22,7 +23,10 @@ from alfred.core.labels import Label
 from alfred.store.vocabulary import (
     ArtifactKind,
     Assigner,
+    BudgetClass,
+    CallOutcome,
     CaptureVia,
+    Engine,
     EntityType,
     FactKind,
     FactStatus,
@@ -44,14 +48,21 @@ __all__ = [
     "assertion",
     "attribute",
     "attribute_evidence",
+    "call_memo",
     "capture",
+    "context_pack",
+    "context_pack_item",
     "decision",
+    "declassification",
     "embedding_model",
     "entity",
     "entity_alias",
     "entity_embedding",
+    "hosted_audit",
+    "hosted_switch",
     "mention",
     "metadata",
+    "model_call",
     "node",
     "ops_log",
     "predicate",
@@ -454,6 +465,115 @@ ops_log = sa.Table(
     sa.Column("target_quote", postgresql.JSONB, nullable=False),
     sa.Column("payload", postgresql.JSONB, nullable=False, server_default=_DATABASE_FILLS),
     sa.Column("actor", sa.Text, nullable=False),
+    _label(),
+    _recorded_at(),
+)
+
+# ---- the model gateway (m0002) ---------------------------------------------------------------
+
+BUDGET_CLASS = _enum(BudgetClass, "budget_class")
+ENGINE = _enum(Engine, "engine")
+_DOLLARS = sa.Numeric(12, 6)
+
+declassification = sa.Table(
+    "declassification",
+    metadata,
+    _id(),
+    sa.Column("input_id", sa.Uuid, nullable=False),
+    sa.Column("input_label", LABEL, nullable=False),
+    sa.Column("spec", sa.Text, nullable=False),
+    sa.Column("model", sa.Text, nullable=False),
+    sa.Column("template", sa.Text, nullable=False),
+    sa.Column("sensitive", sa.Boolean, nullable=False),
+    sa.Column("user_allowed", sa.Boolean, nullable=False, server_default=_DATABASE_FILLS),
+    _label(),
+    _recorded_at(),
+)
+
+context_pack = sa.Table(
+    "context_pack",
+    metadata,
+    _id(),
+    sa.Column("budget", BUDGET_CLASS, nullable=False),
+    sa.Column("budgets", postgresql.JSONB, nullable=False, server_default=_DATABASE_FILLS),
+    sa.Column("prefix_hash", sa.Text),
+    _label(),
+    _recorded_at(),
+)
+
+context_pack_item = sa.Table(
+    "context_pack_item",
+    metadata,
+    sa.Column("pack_id", sa.Uuid, primary_key=True),
+    sa.Column("ordinal", sa.SmallInteger, primary_key=True),
+    sa.Column("section", sa.Text, nullable=False),
+    sa.Column("ref", sa.Text, nullable=False),
+    sa.Column("node_id", sa.Uuid),
+    sa.Column("segment_id", sa.Uuid),
+    sa.Column("declassification_id", sa.Uuid),
+)
+
+hosted_switch = sa.Table(
+    "hosted_switch",
+    metadata,
+    _id(),
+    sa.Column("stopped", sa.Boolean, nullable=False),
+    sa.Column("actor", sa.Text, nullable=False),
+    sa.Column("reason", sa.Text, nullable=False, server_default=_DATABASE_FILLS),
+    _recorded_at(),
+)
+
+hosted_audit = sa.Table(
+    "hosted_audit",
+    metadata,
+    _id(),
+    sa.Column("run_id", sa.Text),
+    sa.Column("task", sa.Text, nullable=False),
+    sa.Column("template", sa.Text, nullable=False),
+    sa.Column("pack_id", sa.Uuid, nullable=False),
+    # Read as hosted_audit.c["items"]: hosted_audit.c.items is the column collection's own method.
+    sa.Column("items", postgresql.JSONB, nullable=False, server_default=_DATABASE_FILLS),
+    sa.Column("url", sa.Text, nullable=False),
+    sa.Column("model", sa.Text, nullable=False),
+    sa.Column("body", sa.Text, nullable=False),
+    sa.Column("body_hash", sa.Text, nullable=False),
+    sa.Column("reserved_dollars", _DOLLARS, nullable=False),
+    sa.Column("ceiling_dollars", _DOLLARS, nullable=False),
+    sa.Column("spent_dollars", _DOLLARS, nullable=False, server_default=_DATABASE_FILLS),
+    _recorded_at(),
+)
+
+model_call = sa.Table(
+    "model_call",
+    metadata,
+    _id(),
+    sa.Column("run_id", sa.Text),
+    sa.Column("task", sa.Text, nullable=False),
+    sa.Column("budget", BUDGET_CLASS, nullable=False),
+    sa.Column("engine", ENGINE, nullable=False),
+    sa.Column("model", sa.Text, nullable=False),
+    sa.Column("weights", sa.Text, nullable=False, server_default=_DATABASE_FILLS),
+    sa.Column("audit_id", sa.Uuid),
+    sa.Column("memo_hit", sa.Boolean, nullable=False, server_default=_DATABASE_FILLS),
+    sa.Column("streamed", sa.Boolean, nullable=False, server_default=_DATABASE_FILLS),
+    sa.Column("outcome", _enum(CallOutcome, "call_outcome"), nullable=False),
+    sa.Column("finish_reason", sa.Text),
+    sa.Column("error", sa.Text),
+    sa.Column("prompt_tokens", sa.Integer, nullable=False, server_default=_DATABASE_FILLS),
+    sa.Column("completion_tokens", sa.Integer, nullable=False, server_default=_DATABASE_FILLS),
+    sa.Column("cached_tokens", sa.Integer),
+    sa.Column("dollars", _DOLLARS),
+    sa.Column("first_token_ms", sa.Integer),
+    sa.Column("total_ms", sa.Integer, nullable=False),
+    sa.Column("started_at", _TIME, nullable=False),
+)
+
+call_memo = sa.Table(
+    "call_memo",
+    metadata,
+    sa.Column("run_id", sa.Text, primary_key=True),
+    sa.Column("key", sa.Text, primary_key=True),
+    sa.Column("response", postgresql.JSONB, nullable=False),
     _label(),
     _recorded_at(),
 )

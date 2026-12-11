@@ -1,8 +1,8 @@
 """The store's controlled vocabularies: one Python enum per Postgres enum.
 
 Each holds exactly the values of the enum type of the same name in the schema
-(migrations/versions/m0001_schema.up.sql), in the same order, which the drift
-test checks (tests/test_schema.py). The labels' own enum is alfred.core.labels.
+(migrations/versions/*.up.sql), in the same order, which the drift test checks
+(tests/test_schema.py). The labels' own enum is alfred.core.labels.
 """
 
 from __future__ import annotations
@@ -12,7 +12,10 @@ import enum
 __all__ = [
     "ArtifactKind",
     "Assigner",
+    "BudgetClass",
+    "CallOutcome",
     "CaptureVia",
+    "Engine",
     "EntityType",
     "FactKind",
     "FactStatus",
@@ -208,3 +211,32 @@ class Operation(enum.StrEnum):
     REJECT = "reject"
     CONFIRM = "confirm"
     LABEL = "label"
+
+
+# ---- the model gateway (m0002) --------------------------------------------------------------
+
+
+class BudgetClass(enum.StrEnum):
+    """How much thought a request may take (docs/plan.md, §6.3), from least to most."""
+
+    REFLEX = "reflex"  # voice turns, acknowledgements, routing: no thinking, one sample
+    NORMAL = "normal"  # chat and digests
+    DEEP = "deep"  # lenses, decisions, code: thinking, a critique pass
+    MAX = "max"  # overnight: votes, drafts and fusion
+
+
+class Engine(enum.StrEnum):
+    """Which engine answers: the one on the box, or the hosted one."""
+
+    LOCAL = "local"
+    HOSTED = "hosted"
+
+
+class CallOutcome(enum.StrEnum):
+    """How a model call ended."""
+
+    ANSWERED = "answered"
+    REFUSED = "refused"  # the gateway would not send it: a privacy lock, a budget
+    FAILED = "failed"  # the engine erred, or answered with what is not an answer
+    TIMED_OUT = "timed_out"
+    CANCELLED = "cancelled"  # the caller went away: a barge-in, a cancelled run

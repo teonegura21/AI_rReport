@@ -16,13 +16,19 @@ DIALECT = postgresql.dialect()  # pyright: ignore[reportUnknownMemberType]
 
 
 def contents(engine: sa.Engine) -> dict[str, set[str]]:
-    """Return what the public schema holds, besides Alembic's own table: tables, enum types, functions."""
+    """Return what the public schema holds, besides Alembic's own table: tables, enum types, functions, triggers.
+
+    Triggers are named with their table: a revision may put one on an older
+    revision's table, and undoing it must take that trigger away too.
+    """
     queries = {
         "tables": "SELECT tablename FROM pg_tables WHERE schemaname = 'public' AND tablename <> 'alembic_version'",
         "types": "SELECT typname FROM pg_type JOIN pg_namespace n ON n.oid = typnamespace "
         "WHERE nspname = 'public' AND typtype = 'e'",
         "functions": "SELECT proname FROM pg_proc JOIN pg_namespace n ON n.oid = pronamespace "
         "JOIN pg_language l ON l.oid = prolang WHERE nspname = 'public' AND lanname = 'plpgsql'",
+        "triggers": "SELECT relname || '.' || tgname FROM pg_trigger JOIN pg_class c ON c.oid = tgrelid "
+        "JOIN pg_namespace n ON n.oid = relnamespace WHERE nspname = 'public' AND NOT tgisinternal",
     }
     with engine.connect() as connection:
         return {kind: set(connection.execute(sa.text(query)).scalars()) for kind, query in queries.items()}
@@ -36,10 +42,21 @@ def test_the_schema_goes_up_down_and_up_again(empty_db: sa.Engine) -> None:
 
     migrate.downgrade(empty_db, migrate.BASE)
     assert migrate.current(empty_db) is None
-    assert contents(empty_db) == {"tables": set(), "types": set(), "functions": set()}
+    assert contents(empty_db) == {"tables": set(), "types": set(), "functions": set(), "triggers": set()}
 
     migrate.upgrade(empty_db)
     assert migrate.current(empty_db) == migrate.head()
+
+
+@pytest.mark.parametrize("revision", ["m0001"])
+def test_undoing_a_revision_leaves_exactly_what_the_one_before_made(empty_db: sa.Engine, revision: str) -> None:
+    migrate.upgrade(empty_db, revision)
+    before = contents(empty_db)
+    migrate.upgrade(empty_db)
+    assert contents(empty_db) != before
+    migrate.downgrade(empty_db, revision)
+    assert migrate.current(empty_db) == revision
+    assert contents(empty_db) == before
 
 
 def compiled(type_: sa.types.TypeEngine[typing.Any]) -> str:

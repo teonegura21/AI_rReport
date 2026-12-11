@@ -1,0 +1,298 @@
+# Mutants of the gateway's tables (migration m0002's SQL): the labels of context packs, the record
+# that is never changed, and the admission of hosted requests, which decides what may leave the box.
+# Each removes one rule, and names the test that must fail without it.
+# Run, with a Postgres the tests may use (README, "Building"):
+#   uv run --no-sync python alfred/tests/mutants/mutate.py alfred/tests/mutants/gateway_tables.toml
+
+tests = ["tests/test_gateway_tables.py", "tests/test_schema.py"]
+options = ["--postgres"]
+timeout = 600
+
+# ---- a pack's label is the greatest of its items' ------------------------------------------------
+
+[[mutant]]
+name = "a-pack-ignores-its-segments"
+file = "src/alfred/store/migrations/versions/m0002_gateway.up.sql"
+expect = "test_a_deleted_row_leaves_its_packs_and_their_labels"
+  [[mutant.edit]]
+  from = '''FOR EACH ROW WHEN (NEW.segment_id IS NOT NULL)'''
+  to = '''FOR EACH ROW WHEN (false)'''
+
+[[mutant]]
+name = "a-pack-ignores-its-nodes"
+file = "src/alfred/store/migrations/versions/m0002_gateway.up.sql"
+expect = "test_a_packs_label_is_the_greatest_of_its_items"
+  [[mutant.edit]]
+  from = '''FOR EACH ROW WHEN (NEW.node_id IS NOT NULL)'''
+  to = '''FOR EACH ROW WHEN (false)'''
+
+[[mutant]]
+name = "a-pack-ignores-a-rising-segment"
+file = "src/alfred/store/migrations/versions/m0002_gateway.up.sql"
+expect = "test_a_pack_rises_with_any_row_it_names"
+  [[mutant.edit]]
+  from = '''ON segment FOR EACH ROW WHEN (NEW.label > OLD.label)'''
+  to = '''ON segment FOR EACH ROW WHEN (false)'''
+
+[[mutant]]
+name = "a-pack-ignores-a-rising-node"
+file = "src/alfred/store/migrations/versions/m0002_gateway.up.sql"
+expect = "test_a_pack_rises_with_any_row_it_names"
+  [[mutant.edit]]
+  from = '''ON node FOR EACH ROW WHEN (NEW.label > OLD.label)'''
+  to = '''ON node FOR EACH ROW WHEN (false)'''
+
+[[mutant]]
+name = "a-pack-ignores-a-revoked-spec"
+file = "src/alfred/store/migrations/versions/m0002_gateway.up.sql"
+expect = "test_a_pack_rises_with_any_row_it_names"
+  [[mutant.edit]]
+  from = '''EXECUTE FUNCTION evidence_rises('context_pack_item', 'declassification_id', 'pack_id', 'context_pack');'''
+  to = '''EXECUTE FUNCTION evidence_rises('context_pack_item', 'declassification_id', 'pack_id', 'declassification');'''
+
+[[mutant]]
+name = "a-pack-may-change"
+file = "src/alfred/store/migrations/versions/m0002_gateway.up.sql"
+expect = "test_a_pack_never_falls_and_never_changes_but_may_go"
+  [[mutant.edit]]
+  from = '''CREATE TRIGGER context_pack_never_changes BEFORE UPDATE ON context_pack
+    FOR EACH ROW EXECUTE FUNCTION append_only('label');'''
+  to = '''CREATE TRIGGER context_pack_never_changes BEFORE UPDATE ON context_pack
+    FOR EACH ROW EXECUTE FUNCTION append_only('label', 'budget');'''
+
+[[mutant]]
+name = "an-item-may-name-two-rows"
+file = "src/alfred/store/migrations/versions/m0002_gateway.up.sql"
+expect = "test_an_item_names_exactly_one_row"
+  [[mutant.edit]]
+  from = '''CHECK (num_nonnulls(node_id, segment_id, declassification_id) = 1)'''
+  to = '''CHECK (num_nonnulls(node_id, segment_id, declassification_id) >= 1)'''
+
+# ---- the record is never changed -------------------------------------------------------------------
+
+[[mutant]]
+name = "a-declassification-may-be-edited"
+file = "src/alfred/store/migrations/versions/m0002_gateway.up.sql"
+expect = "test_a_declassification_is_on_the_record_for_good"
+  [[mutant.edit]]
+  from = '''CREATE TRIGGER declassification_append_only BEFORE UPDATE OR DELETE ON declassification
+    FOR EACH ROW EXECUTE FUNCTION append_only('label');'''
+  to = '''CREATE TRIGGER declassification_append_only BEFORE UPDATE OR DELETE ON declassification
+    FOR EACH ROW EXECUTE FUNCTION append_only('label', 'user_allowed');'''
+
+[[mutant]]
+name = "a-public-input-declassified"
+file = "src/alfred/store/migrations/versions/m0002_gateway.up.sql"
+expect = "test_only_what_is_not_public_needs_declassifying"
+  [[mutant.edit]]
+  from = '''CHECK (input_label >= 'personal')'''
+  to = '''CHECK (true)'''
+
+[[mutant]]
+name = "the-audit-may-be-edited"
+file = "src/alfred/store/migrations/versions/m0002_gateway.up.sql"
+expect = "test_the_record_is_never_changed_nor_deleted"
+  [[mutant.edit]]
+  from = '''CREATE TRIGGER hosted_audit_append_only BEFORE UPDATE OR DELETE ON hosted_audit'''
+  to = '''CREATE TRIGGER hosted_audit_append_only BEFORE DELETE ON hosted_audit'''
+
+[[mutant]]
+name = "the-audit-over-plain-http"
+file = "src/alfred/store/migrations/versions/m0002_gateway.up.sql"
+expect = "test_the_record_holds_a_request_and_its_hash"
+  [[mutant.edit]]
+  from = '''CHECK (url ~ '^https://')'''
+  to = '''CHECK (url ~ '^https?://')'''
+
+# ---- admission: what may leave the box ------------------------------------------------------------
+
+[[mutant]]
+name = "the-switch-ignored"
+file = "src/alfred/store/migrations/versions/m0002_gateway.up.sql"
+expect = "test_the_switch_stops_every_hosted_call_and_its_latest_flip_holds"
+  [[mutant.edit]]
+  from = '''IF coalesce((SELECT stopped FROM hosted_switch ORDER BY recorded_at DESC, id DESC LIMIT 1), false) THEN'''
+  to = '''IF false THEN'''
+
+[[mutant]]
+name = "the-first-flip-holds"
+file = "src/alfred/store/migrations/versions/m0002_gateway.up.sql"
+expect = "test_the_switch_stops_every_hosted_call_and_its_latest_flip_holds"
+  [[mutant.edit]]
+  from = '''(SELECT stopped FROM hosted_switch ORDER BY recorded_at DESC, id DESC LIMIT 1)'''
+  to = '''(SELECT stopped FROM hosted_switch ORDER BY recorded_at, id LIMIT 1)'''
+
+[[mutant]]
+name = "the-packs-own-label-unread"
+file = "src/alfred/store/migrations/versions/m0002_gateway.up.sql"
+expect = "test_a_pack_that_once_held_a_private_row_stays_home"
+  [[mutant.edit]]
+  from = '''IF pack_label IS DISTINCT FROM 'public' THEN'''
+  to = '''IF pack_label IS NULL THEN'''
+
+[[mutant]]
+name = "the-items-unread"
+file = "src/alfred/store/migrations/versions/m0002_gateway.up.sql"
+expect = "test_each_item_is_checked_even_if_the_packs_label_were_wrong"
+  [[mutant.edit]]
+  from = '''IF NOT all_public THEN'''
+  to = '''IF false THEN'''
+
+[[mutant]]
+name = "a-sensitive-spec-goes-out"
+file = "src/alfred/store/migrations/versions/m0002_gateway.up.sql"
+expect = "test_a_sensitive_spec_goes_out_only_with_the_users_yes"
+  [[mutant.edit]]
+  from = '''IF unconsented THEN'''
+  to = '''IF false THEN'''
+
+[[mutant]]
+name = "the-users-yes-unheard"
+file = "src/alfred/store/migrations/versions/m0002_gateway.up.sql"
+expect = "test_a_sensitive_spec_goes_out_only_with_the_users_yes"
+  [[mutant.edit]]
+  from = '''bool_or(d.sensitive AND NOT d.user_allowed)'''
+  to = '''bool_or(d.sensitive)'''
+
+[[mutant]]
+name = "no-ceiling"
+file = "src/alfred/store/migrations/versions/m0002_gateway.up.sql"
+expect = "test_the_ceiling_counts_what_24_hours_cost_or_may_cost"
+  [[mutant.edit]]
+  from = '''IF NEW.spent_dollars + NEW.reserved_dollars > NEW.ceiling_dollars THEN'''
+  to = '''IF false THEN'''
+
+[[mutant]]
+name = "a-settled-call-costs-what-it-might-have"
+file = "src/alfred/store/migrations/versions/m0002_gateway.up.sql"
+expect = "test_the_ceiling_counts_what_24_hours_cost_or_may_cost"
+  [[mutant.edit]]
+  from = '''sum(coalesce(c.dollars, a.reserved_dollars))'''
+  to = '''sum(a.reserved_dollars)'''
+
+[[mutant]]
+name = "the-ceiling-never-forgets"
+file = "src/alfred/store/migrations/versions/m0002_gateway.up.sql"
+expect = "test_the_ceiling_forgets_what_is_older_than_24_hours"
+  [[mutant.edit]]
+  from = '''WHERE a.recorded_at > now() - interval '24 hours';'''
+  to = '''WHERE true;'''
+
+[[mutant]]
+name = "admissions-at-once"
+file = "src/alfred/store/migrations/versions/m0002_gateway.up.sql"
+expect = "test_two_requests_cannot_both_fit_under_the_ceiling"
+  [[mutant.edit]]
+  from = '''PERFORM pg_advisory_xact_lock(hashtext('alfred.hosted_audit'));'''
+  to = '''PERFORM 1;'''
+
+[[mutant]]
+name = "a-segment-may-rise-mid-admission"
+file = "src/alfred/store/migrations/versions/m0002_gateway.up.sql"
+expect = "test_no_label_an_admission_read_can_rise_before_the_record_is_committed"
+  [[mutant.edit]]
+  from = '''PERFORM 1 FROM segment WHERE id IN (SELECT segment_id FROM context_pack_item WHERE pack_id = NEW.pack_id)
+        ORDER BY id FOR SHARE;'''
+  to = '''PERFORM 1 FROM segment WHERE id IN (SELECT segment_id FROM context_pack_item WHERE pack_id = NEW.pack_id);'''
+
+[[mutant]]
+name = "a-node-may-rise-mid-admission"
+file = "src/alfred/store/migrations/versions/m0002_gateway.up.sql"
+expect = "test_no_label_an_admission_read_can_rise_before_the_record_is_committed"
+  [[mutant.edit]]
+  from = '''PERFORM 1 FROM node WHERE id IN (SELECT node_id FROM context_pack_item WHERE pack_id = NEW.pack_id)
+        ORDER BY id FOR SHARE;'''
+  to = '''PERFORM 1 FROM node WHERE id IN (SELECT node_id FROM context_pack_item WHERE pack_id = NEW.pack_id);'''
+
+[[mutant]]
+name = "a-spec-may-rise-mid-admission"
+file = "src/alfred/store/migrations/versions/m0002_gateway.up.sql"
+expect = "test_no_label_an_admission_read_can_rise_before_the_record_is_committed"
+  [[mutant.edit]]
+  from = '''        WHERE id IN (SELECT declassification_id FROM context_pack_item WHERE pack_id = NEW.pack_id)
+        ORDER BY id FOR SHARE;'''
+  to = '''        WHERE id IN (SELECT declassification_id FROM context_pack_item WHERE pack_id = NEW.pack_id);'''
+
+[[mutant]]
+name = "the-pack-may-rise-mid-admission"
+file = "src/alfred/store/migrations/versions/m0002_gateway.up.sql"
+expect = "test_no_label_an_admission_read_can_rise_before_the_record_is_committed"
+  [[mutant.edit]]
+  from = '''SELECT label INTO pack_label FROM context_pack WHERE id = NEW.pack_id FOR SHARE;'''
+  to = '''SELECT label INTO pack_label FROM context_pack WHERE id = NEW.pack_id;'''
+
+# ---- the model calls and the memo -------------------------------------------------------------------
+
+[[mutant]]
+name = "a-hosted-call-off-the-record"
+file = "src/alfred/store/migrations/versions/m0002_gateway.up.sql"
+expect = "test_a_hosted_call_that_went_out_names_its_record_and_its_cost"
+  [[mutant.edit]]
+  from = '''engine = 'local' OR memo_hit OR outcome = 'refused' OR audit_id IS NOT NULL),'''
+  to = '''true),'''
+
+[[mutant]]
+name = "a-hosted-call-without-its-cost"
+file = "src/alfred/store/migrations/versions/m0002_gateway.up.sql"
+expect = "test_a_hosted_call_that_went_out_names_its_record_and_its_cost"
+  [[mutant.edit]]
+  from = '''CHECK (audit_id IS NULL OR dollars IS NOT NULL)'''
+  to = '''CHECK (true)'''
+
+[[mutant]]
+name = "the-box-costs-dollars"
+file = "src/alfred/store/migrations/versions/m0002_gateway.up.sql"
+expect = "test_a_hosted_call_that_went_out_names_its_record_and_its_cost"
+  [[mutant.edit]]
+  from = '''CHECK (dollars IS NULL OR engine = 'hosted')'''
+  to = '''CHECK (true)'''
+
+[[mutant]]
+name = "a-refused-call-went-out"
+file = "src/alfred/store/migrations/versions/m0002_gateway.up.sql"
+expect = "test_a_hosted_call_that_went_out_names_its_record_and_its_cost"
+  [[mutant.edit]]
+  from = '''CHECK (outcome <> 'refused' OR audit_id IS NULL)'''
+  to = '''CHECK (true)'''
+
+[[mutant]]
+name = "an-error-without-a-failure"
+file = "src/alfred/store/migrations/versions/m0002_gateway.up.sql"
+expect = "test_a_call_has_an_error_exactly_when_it_was_not_answered"
+  [[mutant.edit]]
+  from = '''CHECK ((outcome = 'answered') = (error IS NULL))'''
+  to = '''CHECK (outcome = 'answered' OR error IS NOT NULL)'''
+
+[[mutant]]
+name = "a-replay-costs-tokens"
+file = "src/alfred/store/migrations/versions/m0002_gateway.up.sql"
+expect = "test_a_replayed_call_costs_nothing"
+  [[mutant.edit]]
+  from = '''NOT memo_hit OR (audit_id IS NULL AND prompt_tokens = 0 AND completion_tokens = 0))'''
+  to = '''NOT memo_hit OR audit_id IS NULL)'''
+
+[[mutant]]
+name = "a-call-may-be-edited"
+file = "src/alfred/store/migrations/versions/m0002_gateway.up.sql"
+expect = "test_a_call_is_never_changed_but_may_go"
+  [[mutant.edit]]
+  from = '''CREATE TRIGGER model_call_never_changes BEFORE UPDATE ON model_call FOR EACH ROW EXECUTE FUNCTION append_only();'''
+  to = ''''''
+
+[[mutant]]
+name = "a-memo-may-be-edited"
+file = "src/alfred/store/migrations/versions/m0002_gateway.up.sql"
+expect = "test_the_memo_holds_one_answer_per_call_of_a_run_and_goes_with_it"
+  [[mutant.edit]]
+  from = '''CREATE TRIGGER call_memo_never_changes BEFORE UPDATE ON call_memo FOR EACH ROW EXECUTE FUNCTION append_only();'''
+  to = ''''''
+
+# ---- undoing m0002 -----------------------------------------------------------------------------------
+
+[[mutant]]
+name = "undoing-leaves-a-trigger-behind"
+file = "src/alfred/store/migrations/versions/m0002_gateway.down.sql"
+expect = "test_undoing_a_revision_leaves_exactly_what_the_one_before_made"
+  [[mutant.edit]]
+  from = '''DROP TRIGGER node_raises_context_packs ON node;'''
+  to = ''''''
