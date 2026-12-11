@@ -4,9 +4,10 @@
 //   Alfred runs in Python, and the checks it must never get wrong run here, in
 //   the C++ that rReport fuzzed and mutation-tested: whether a model's cited
 //   answer holds against the evidence it cites (rr/grounding), on text made
-//   comparable (rr/text). This file is only the boundary: it converts
-//   arguments and results, checks the arguments the C++ would assert on, and
-//   releases the GIL. Every rule lives in the C++ it calls.
+//   comparable (rr/text), and the BLAKE3 hashes that address the vault
+//   (rr/core). This file is only the boundary: it converts arguments and
+//   results, checks the arguments the C++ would assert on, and releases the
+//   GIL. Every rule lives in the C++ it calls.
 //
 // The rules of the boundary
 //   * Offsets are code points. C++ counts UTF-8 bytes, Python indexes a str by
@@ -25,14 +26,19 @@
 //     copied first, since another thread could replace its items meanwhile.
 //   * A str that UTF-8 cannot hold (a lone surrogate) is refused before
 //     anything runs, with TypeError: nanobind finds no overload it converts to.
+//   * Bytes arrive through the buffer protocol, as hashlib takes them: any
+//     object that exports a contiguous buffer, read in place, never copied.
 //
-// Thread-safety: every function is pure, and a CitedText never changes.
+// Thread-safety: every function is pure, a CitedText never changes, and a
+//   Blake3 takes its own lock for each call, so threads may share one.
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <exception>
 #include <format>
+#include <mutex>
 #include <optional>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -47,6 +53,7 @@
 #include <nanobind/stl/vector.h>
 
 #include <rr/core/error.hpp>
+#include <rr/core/hash.hpp>
 #include <rr/core/result.hpp>
 #include <rr/grounding/checks.hpp>
 #include <rr/grounding/cited.hpp>
@@ -323,6 +330,59 @@ std::vector<std::string_view> views_of(const std::vector<std::string>& texts) {
     return {texts.begin(), texts.end()};
 }
 
+// ---- hashing -----------------------------------------------------------------
+
+// The bytes of a Python object that exports a contiguous buffer (bytes,
+// bytearray, memoryview, mmap), held for as long as this lives: the buffer
+// protocol, as hashlib uses it. While the export lasts, the exporter keeps its
+// memory where it is (a bytearray refuses to resize), so the bytes may be read
+// with the GIL released; taking and releasing the export needs the GIL.
+class BufferView {
+public:
+    explicit BufferView(nb::handle object) {
+        if (PyObject_GetBuffer(object.ptr(), &view_, PyBUF_SIMPLE) != 0) {
+            throw nb::python_error();  // TypeError for a str, BufferError for a strided view
+        }
+    }
+
+    ~BufferView() { PyBuffer_Release(&view_); }
+
+    BufferView(const BufferView&) = delete;
+    BufferView& operator=(const BufferView&) = delete;
+    BufferView(BufferView&&) = delete;
+    BufferView& operator=(BufferView&&) = delete;
+
+    [[nodiscard]] std::span<const std::byte> bytes() const noexcept {
+        return {static_cast<const std::byte*>(view_.buf), static_cast<std::size_t>(view_.len)};
+    }
+
+private:
+    Py_buffer view_{};
+};
+
+// A BLAKE3 hasher threads may share. Each call takes the hasher's lock, and the
+// binding makes every call with the GIL released, so a thread hashing a large
+// buffer never holds up the others' Python, and no two threads touch the state
+// at once. Nobody waits for this lock while holding the GIL, so the two locks
+// cannot deadlock.
+class Blake3 {
+public:
+    void update(std::span<const std::byte> data) {
+        const std::scoped_lock lock{mutex_};
+        hasher_.update(data);
+    }
+
+    // Does not end the hash: rr::Blake3Hasher::finalize() leaves the state as it was.
+    [[nodiscard]] rr::Blake3Digest digest() const {
+        const std::scoped_lock lock{mutex_};
+        return hasher_.finalize();
+    }
+
+private:
+    mutable std::mutex mutex_;
+    rr::Blake3Hasher hasher_;
+};
+
 // ---- the module --------------------------------------------------------------
 
 constexpr auto kReleased = nb::call_guard<nb::gil_scoped_release>();
@@ -508,6 +568,37 @@ void bind_checks(nb::module_& module) {
         "The names a sentence gives that no evidence mentions, whole or by its last word.");
 }
 
+void bind_hashing(nb::module_& module) {
+    nb::class_<Blake3>(module, "Blake3",
+                       "BLAKE3, fed as hashlib's hashers are: update() as the bytes come, then hexdigest(). "
+                       "A digest does not end the hash: more may be added after it.")
+        .def(nb::init<>())
+        .def(
+            "update",
+            [](Blake3& self, nb::handle data) {
+                const BufferView view{data};  // declared first, so destroyed last: once the GIL is back
+                const nb::gil_scoped_release released;
+                self.update(view.bytes());
+            },
+            nb::sig("def update(self, data: collections.abc.Buffer, /) -> None"),
+            "Add the bytes of any contiguous buffer: bytes, bytearray, memoryview, mmap. "
+            "Not a str: encode it first.")
+        .def(
+            "digest",
+            [](const Blake3& self) {
+                const rr::Blake3Digest digest = [&self] {
+                    const nb::gil_scoped_release released;
+                    return self.digest();
+                }();
+                // A Python object, so made only now, with the GIL back.
+                return nb::bytes(digest.bytes().data(), digest.bytes().size());
+            },
+            "The 32-byte digest of everything added so far.")
+        .def(
+            "hexdigest", [](const Blake3& self) { return self.digest().hex(); }, kReleased,
+            "The digest as 64 lowercase hex characters: a vault address.");
+}
+
 // Raising alfred_native.Error runs through translate(), which no bound call
 // reaches on valid input yet: this lets the boundary's tests reach it.
 void bind_errors(nb::module_& module) {
@@ -534,5 +625,6 @@ NB_MODULE(_native, module) {
     alfred_native::bind_text(module);
     alfred_native::bind_cited(module);
     alfred_native::bind_checks(module);
+    alfred_native::bind_hashing(module);
     alfred_native::bind_errors(module);
 }
