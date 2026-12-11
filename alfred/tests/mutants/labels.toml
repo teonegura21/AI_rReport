@@ -1,0 +1,199 @@
+# Mutants of the schema's rules (migration m0001's SQL): the labels the database keeps, and the
+# checks beside them. Each removes one rule, and names the test that must fail without it.
+# Run, with a Postgres the tests may use (README, "Building"):
+#   uv run --no-sync python alfred/tests/mutants/mutate.py alfred/tests/mutants/labels.toml
+# The rules are stated in docs/adr/A017-labels-in-the-database.md.
+
+tests = ["tests/test_labels_in_the_database.py"]
+options = ["--postgres"]
+timeout = 600
+
+# ---- a row's label is at least its parents' ------------------------------------------------
+
+[[mutant]]
+name = "segment-keeps-its-own-label"
+file = "src/alfred/store/migrations/versions/m0001_schema.up.sql"
+expect = "test_a_derived_row_takes_its_parents_label_whatever_it_is_given"
+  [[mutant.edit]]
+  from = '''NEW.label := GREATEST(NEW.label, NEW.artifact_label);'''
+  to = '''NEW.label := NEW.label;'''
+
+[[mutant]]
+name = "no-check-behind-the-trigger"
+file = "src/alfred/store/migrations/versions/m0001_schema.up.sql"
+expect = "test_the_checks_stand_behind_the_triggers"
+  [[mutant.edit]]
+  from = '''CONSTRAINT segment_label_floor CHECK (label >= artifact_label)'''
+  to = '''CONSTRAINT segment_label_floor CHECK (true)'''
+
+[[mutant]]
+name = "alias-is-a-copy-of-its-entity"
+file = "src/alfred/store/migrations/versions/m0001_schema.up.sql"
+expect = "test_an_alias_from_a_private_note_stays_personal_on_a_public_entity"
+  [[mutant.edit]]
+  from = '''NEW.label := GREATEST(NEW.label, NEW.entity_label);'''
+  to = '''NEW.label := NEW.entity_label;'''
+
+[[mutant]]
+name = "mention-ignores-its-entity"
+file = "src/alfred/store/migrations/versions/m0001_schema.up.sql"
+expect = "test_no_label_is_ever_below_one_its_row_derives_from"
+  [[mutant.edit]]
+  from = '''NEW.label := GREATEST(NEW.label, NEW.segment_label, NEW.entity_label);'''
+  to = '''NEW.label := GREATEST(NEW.label, NEW.segment_label);'''
+
+[[mutant]]
+name = "assertion-ignores-its-speaker"
+file = "src/alfred/store/migrations/versions/m0001_schema.up.sql"
+expect = "test_a_speaker_or_a_value_more_sensitive_than_the_fact_raises_it"
+  [[mutant.edit]]
+  from = '''NEW.label := GREATEST(NEW.label, NEW.proposition_label, NEW.speaker_label, NEW.segment_label);'''
+  to = '''NEW.label := GREATEST(NEW.label, NEW.proposition_label, NEW.segment_label);'''
+
+# ---- labels only rise --------------------------------------------------------------------------
+
+[[mutant]]
+name = "lowering-allowed"
+file = "src/alfred/store/migrations/versions/m0001_schema.up.sql"
+expect = "test_a_label_never_falls"
+  [[mutant.edit]]
+  from = '''IF NEW.label < OLD.label THEN'''
+  to = '''IF false THEN'''
+
+[[mutant]]
+name = "lowering-quietly-undone"
+file = "src/alfred/store/migrations/versions/m0001_schema.up.sql"
+expect = "test_a_label_never_falls"
+  # The trigger renamed to sort after the raise: the order of their names is the order they fire.
+  [[mutant.edit]]
+  from = '''CREATE TRIGGER artifact_never_falls BEFORE UPDATE'''
+  to = '''CREATE TRIGGER artifact_z_never_falls BEFORE UPDATE'''
+
+[[mutant]]
+name = "facet-label-edited-in-place"
+file = "src/alfred/store/migrations/versions/m0001_schema.up.sql"
+expect = "test_a_facets_label_is_changed_on_its_node"
+  [[mutant.edit]]
+  from = '''IF NEW.label IS DISTINCT FROM (SELECT label FROM node WHERE id = NEW.id) THEN'''
+  to = '''IF false THEN'''
+
+# ---- rises flow on -------------------------------------------------------------------------------
+
+[[mutant]]
+name = "artifacts-do-not-follow-their-source"
+file = "src/alfred/store/migrations/versions/m0001_schema.up.sql"
+expect = "test_raising_a_source_raises_everything_made_from_it_and_nothing_else"
+  [[mutant.edit]]
+  from = '''    FOREIGN KEY (source_id, source_label) REFERENCES source (id, label) ON UPDATE CASCADE ON DELETE CASCADE,
+    CONSTRAINT artifact_label_floor'''
+  to = '''    FOREIGN KEY (source_id, source_label) REFERENCES source (id, label) ON UPDATE NO ACTION ON DELETE CASCADE,
+    CONSTRAINT artifact_label_floor'''
+
+[[mutant]]
+name = "new-evidence-raises-nothing"
+file = "src/alfred/store/migrations/versions/m0001_schema.up.sql"
+expect = "test_new_evidence_raises_what_it_supports"
+  [[mutant.edit]]
+  from = '''AND supported.label < cited.label'''
+  to = '''AND supported.label > cited.label'''
+
+[[mutant]]
+name = "verdicts-stay-when-evidence-rises"
+file = "src/alfred/store/migrations/versions/m0001_schema.up.sql"
+expect = "test_raising_a_source_raises_everything_made_from_it_and_nothing_else"
+  [[mutant.edit]]
+  from = '''CREATE TRIGGER assertion_raises_verdicts AFTER UPDATE ON assertion FOR EACH ROW WHEN (NEW.label > OLD.label)'''
+  to = '''CREATE TRIGGER assertion_raises_verdicts AFTER UPDATE ON assertion FOR EACH ROW WHEN (false)'''
+
+[[mutant]]
+name = "user-facts-stay-when-evidence-rises"
+file = "src/alfred/store/migrations/versions/m0001_schema.up.sql"
+expect = "test_raising_a_source_raises_everything_made_from_it_and_nothing_else"
+  [[mutant.edit]]
+  from = '''CREATE TRIGGER assertion_raises_user_facts AFTER UPDATE ON assertion FOR EACH ROW WHEN (NEW.label > OLD.label)'''
+  to = '''CREATE TRIGGER assertion_raises_user_facts AFTER UPDATE ON assertion FOR EACH ROW WHEN (false)'''
+
+[[mutant]]
+name = "relations-stay-when-segments-rise"
+file = "src/alfred/store/migrations/versions/m0001_schema.up.sql"
+expect = "test_raising_a_source_raises_everything_made_from_it_and_nothing_else"
+  [[mutant.edit]]
+  from = '''CREATE TRIGGER segment_raises_relations AFTER UPDATE ON segment FOR EACH ROW WHEN (NEW.label > OLD.label)'''
+  to = '''CREATE TRIGGER segment_raises_relations AFTER UPDATE ON segment FOR EACH ROW WHEN (false)'''
+
+# ---- what is never public, and what never changes ----------------------------------------------
+
+[[mutant]]
+name = "a-capture-may-be-public"
+file = "src/alfred/store/migrations/versions/m0001_schema.up.sql"
+expect = "test_the_user_and_their_facts_decisions_captures_and_corrections_are_never_public"
+  [[mutant.edit]]
+  from = '''CONSTRAINT capture_is_personal CHECK (label >= 'personal'),'''
+  to = '''CONSTRAINT capture_is_personal CHECK (true),'''
+
+[[mutant]]
+name = "the-user-may-be-public"
+file = "src/alfred/store/migrations/versions/m0001_schema.up.sql"
+expect = "test_the_user_and_their_facts_decisions_captures_and_corrections_are_never_public"
+  [[mutant.edit]]
+  from = '''CONSTRAINT node_personal_kinds CHECK (kind NOT IN ('user', 'user_fact', 'decision') OR label >= 'personal')'''
+  to = '''CONSTRAINT node_personal_kinds CHECK (true)'''
+
+[[mutant]]
+name = "verdicts-rewritable"
+file = "src/alfred/store/migrations/versions/m0001_schema.up.sql"
+expect = "test_verdicts_their_evidence_and_the_ops_log_are_append_only"
+  [[mutant.edit]]
+  from = '''IF (to_jsonb(NEW) - labels) IS DISTINCT FROM (to_jsonb(OLD) - labels) THEN'''
+  to = '''IF false THEN'''
+
+[[mutant]]
+name = "append-only-trusts-a-null-argv"
+file = "src/alfred/store/migrations/versions/m0001_schema.up.sql"
+expect = "test_verdicts_their_evidence_and_the_ops_log_are_append_only"
+  # If TG_ARGV of a trigger with no arguments were NULL, jsonb - NULL would hide every change.
+  [[mutant.edit]]
+  from = '''labels text[] := coalesce(TG_ARGV, '{}');'''
+  to = '''labels text[] := TG_ARGV;'''
+
+# ---- the schema's other rules ------------------------------------------------------------------
+
+[[mutant]]
+name = "functional-values-may-overlap"
+file = "src/alfred/store/migrations/versions/m0001_schema.up.sql"
+expect = "test_a_functional_predicate_has_one_value_at_a_time"
+  [[mutant.edit]]
+  from = '''valid WITH &&) WHERE (functional AND expired_at IS NULL)'''
+  to = '''valid WITH &&) WHERE (false)'''
+
+[[mutant]]
+name = "expired-values-still-exclude"
+file = "src/alfred/store/migrations/versions/m0001_schema.up.sql"
+expect = "test_a_functional_predicate_has_one_value_at_a_time"
+  [[mutant.edit]]
+  from = '''valid WITH &&) WHERE (functional AND expired_at IS NULL)'''
+  to = '''valid WITH &&) WHERE (functional)'''
+
+[[mutant]]
+name = "segment-is-not-its-span"
+file = "src/alfred/store/migrations/versions/m0001_schema.up.sql"
+expect = "test_a_segment_is_exactly_its_span_and_in_nfc"
+  [[mutant.edit]]
+  from = '''CONSTRAINT segment_position_is_the_text CHECK (position_end - position_start = char_length(text)),'''
+  to = '''CONSTRAINT segment_position_is_the_text CHECK (true),'''
+
+[[mutant]]
+name = "segment-text-in-any-form"
+file = "src/alfred/store/migrations/versions/m0001_schema.up.sql"
+expect = "test_a_segment_is_exactly_its_span_and_in_nfc"
+  [[mutant.edit]]
+  from = '''text           text NOT NULL CHECK (text <> '' AND text IS NFC NORMALIZED),'''
+  to = '''text           text NOT NULL CHECK (text <> ''),'''
+
+[[mutant]]
+name = "embedding-of-any-dimension"
+file = "src/alfred/store/migrations/versions/m0001_schema.up.sql"
+expect = "test_an_embedding_has_its_models_dimensions"
+  [[mutant.edit]]
+  from = '''CONSTRAINT segment_embedding_dims CHECK (vector_dims(vec) = dims)'''
+  to = '''CONSTRAINT segment_embedding_dims CHECK (true)'''

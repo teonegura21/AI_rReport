@@ -14,9 +14,9 @@ from alfred.core.ids import created_at, uuid7
 
 
 def test_an_id_is_a_uuid_of_version_7_and_the_rfc_variant() -> None:
-    id_ = uuid7()
-    assert id_.version == 7
-    assert id_.variant == uuid.RFC_4122
+    made = [uuid7() for _ in range(1000)]  # many: a random bit in the wrong place shows in some, not in one
+    assert {id_.version for id_ in made} == {7}
+    assert {id_.variant for id_ in made} == {uuid.RFC_4122}
 
 
 def test_an_id_holds_the_moment_it_was_made() -> None:

@@ -1,0 +1,79 @@
+# Mutants of the vault (alfred.store.vault): durability, healing, modes and the layout check.
+# Each removes one rule, and names the test that must fail without it.
+#   uv run --no-sync python alfred/tests/mutants/mutate.py alfred/tests/mutants/vault.toml
+
+tests = ["tests/test_vault.py"]
+options = []
+timeout = 300
+
+[[mutant]]
+name = "bytes-not-flushed"
+file = "src/alfred/store/vault.py"
+expect = "test_a_put_reaches_the_disk_name_and_all"
+  [[mutant.edit]]
+  from = '''os.fsync(out.fileno())'''
+  to = '''out.fileno()'''
+
+[[mutant]]
+name = "rename-not-flushed"
+file = "src/alfred/store/vault.py"
+expect = "test_a_put_reaches_the_disk_name_and_all"
+  [[mutant.edit]]
+  from = '''_sync_directory(final.parent)  # and the rename is on disk'''
+  to = '''final.parent  # and the rename is on disk'''
+
+[[mutant]]
+name = "new-directories-not-flushed"
+file = "src/alfred/store/vault.py"
+expect = "test_a_put_reaches_the_disk_name_and_all"
+  [[mutant.edit]]
+  from = '''        _sync_directory(level.parent)'''
+  to = '''        level.parent'''
+
+[[mutant]]
+name = "duplicates-never-heal"
+file = "src/alfred/store/vault.py"
+expect = "test_a_duplicate_heals_a_damaged_copy"
+  [[mutant.edit]]
+  from = '''elif _hash_of(final) == key:'''
+  to = '''elif True:'''
+
+[[mutant]]
+name = "files-stay-writable"
+file = "src/alfred/store/vault.py"
+expect = "test_files_are_read_only_and_for_their_owner_alone"
+  [[mutant.edit]]
+  from = '''temporary.chmod(_FILE_MODE)'''
+  to = '''temporary.chmod(0o600)'''
+
+[[mutant]]
+name = "damage-unseen"
+file = "src/alfred/store/vault.py"
+expect = "test_verify_notices_damage"
+  [[mutant.edit]]
+  from = '''if rehash and _hash_of(path) != path.name:'''
+  to = '''if False:'''
+
+[[mutant]]
+name = "misplaced-files-kept"
+file = "src/alfred/store/vault.py"
+expect = "test_check_reports_what_the_layout_does_not_explain"
+  [[mutant.edit]]
+  from = '''return _Place.KEPT if name.startswith(first + second) else Fault.MISPLACED'''
+  to = '''return _Place.KEPT'''
+
+[[mutant]]
+name = "puts-in-progress-are-leftovers"
+file = "src/alfred/store/vault.py"
+expect = "test_check_reports_what_the_layout_does_not_explain"
+  [[mutant.edit]]
+  from = '''if path.lstat().st_mtime < in_progress_since:'''
+  to = '''if True:'''
+
+[[mutant]]
+name = "symlinks-followed"
+file = "src/alfred/store/vault.py"
+expect = "test_check_reports_what_the_layout_does_not_explain"
+  [[mutant.edit]]
+  from = '''if path.is_symlink() or not path.is_file():'''
+  to = '''if not path.is_file():'''

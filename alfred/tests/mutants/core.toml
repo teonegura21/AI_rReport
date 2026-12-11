@@ -1,0 +1,99 @@
+# Mutants of alfred.core: the ids' order and layout, and the settings' layers and refusals.
+# Each removes one rule, and names the test that must fail without it.
+#   uv run --no-sync python alfred/tests/mutants/mutate.py alfred/tests/mutants/core.toml
+
+tests = ["tests/test_ids.py", "tests/test_settings.py"]
+options = []
+timeout = 300
+
+# ---- ids ---------------------------------------------------------------------------------------
+
+[[mutant]]
+name = "stamps-follow-the-clock-back"
+file = "src/alfred/core/ids.py"
+expect = "test_ids_increase_even_when_the_clock_steps_back"
+  [[mutant.edit]]
+  from = '''stamp = max(stamp, self._last + 1)'''
+  to = '''stamp = stamp'''
+
+[[mutant]]
+name = "random-bits-spill-into-the-variant"
+file = "src/alfred/core/ids.py"
+expect = "test_an_id_is_a_uuid_of_version_7_and_the_rfc_variant"
+  [[mutant.edit]]
+  from = '''int.from_bytes(os.urandom(8)) & ((1 << _RANDOM_BITS) - 1)'''
+  to = '''int.from_bytes(os.urandom(8))'''
+
+# ---- settings ------------------------------------------------------------------------------------
+
+[[mutant]]
+name = "the-first-layer-wins"
+file = "src/alfred/core/settings.py"
+expect = "test_the_highest_layer_that_sets_a_value_decides_it"
+  [[mutant.edit]]
+  from = '''for item in assignments:  # later layers come later, so the last word wins'''
+  to = '''for item in reversed(assignments):'''
+
+[[mutant]]
+name = "a-secret-in-the-configuration"
+file = "src/alfred/core/settings.py"
+expect = "test_a_secret_in_the_configuration_file_is_refused_without_showing_it"
+  [[mutant.edit]]
+  from = '''if not item.may_set_secrets:'''
+  to = '''if False:'''
+
+[[mutant]]
+name = "the-group-may-read-the-secrets"
+file = "src/alfred/core/settings.py"
+expect = "test_a_secrets_file_that_others_may_read_is_refused"
+  [[mutant.edit]]
+  from = '''st_mode & (stat.S_IRWXG | stat.S_IRWXO)'''
+  to = '''st_mode & stat.S_IRWXO'''
+
+[[mutant]]
+name = "unknown-settings-pass"
+file = "src/alfred/core/settings.py"
+expect = "test_a_setting_that_does_not_exist_is_refused_not_ignored"
+  [[mutant.edit]]
+  from = '''if unknown := [item for item in assignments if item.key not in schema.get(item.section, {})]:'''
+  to = '''if unknown := []:'''
+
+[[mutant]]
+name = "a-setting-given-twice-passes"
+file = "src/alfred/core/settings.py"
+expect = "test_a_setting_given_twice_in_the_environment_is_refused"
+  [[mutant.edit]]
+  from = '''if (earlier := assignments.get(item.path)) is not None:'''
+  to = '''if (earlier := assignments.get(item.path)) is not None and False:'''
+
+[[mutant]]
+name = "any-digits-make-a-number"
+file = "src/alfred/core/settings.py"
+expect = "test_a_number_in_the_environment_is_plain_ascii_digits"
+  [[mutant.edit]]
+  from = '''_INTEGER = re.compile(r"-?[0-9]+")'''
+  to = '''_INTEGER = re.compile(r"-?\d+")'''
+
+[[mutant]]
+name = "true-is-a-port"
+file = "src/alfred/core/settings.py"
+expect = "test_a_value_of_the_wrong_type_is_refused_with_its_origin"
+  [[mutant.edit]]
+  from = '''if kind is int and isinstance(raw, int) and not isinstance(raw, bool):'''
+  to = '''if kind is int and isinstance(raw, int):'''
+
+[[mutant]]
+name = "a-relative-vault"
+file = "src/alfred/core/settings.py"
+expect = "test_a_path_must_be_absolute"
+  [[mutant.edit]]
+  from = '''if not self.root.is_absolute():'''
+  to = '''if False:'''
+
+[[mutant]]
+name = "home-not-expanded"
+file = "src/alfred/core/settings.py"
+expect = "test_a_path_may_start_at_home"
+  [[mutant.edit]]
+  from = '''return Path(raw).expanduser()'''
+  to = '''return Path(raw)'''

@@ -1,0 +1,177 @@
+# Mutants of the repositories (alfred.store): captures, segments, search under a ceiling, model
+# indexes, and the bitemporal attributes. Each removes one rule, and names the test that must fail.
+#   uv run --no-sync python alfred/tests/mutants/mutate.py alfred/tests/mutants/repositories.toml
+
+tests = ["tests/test_repositories.py"]
+options = ["--postgres"]
+timeout = 600
+
+# ---- attributes: the history is cut, never overlapped ----------------------------------------
+
+[[mutant]]
+name = "nothing-kept-before"
+file = "src/alfred/store/attributes.py"
+expect = "test_a_new_value_cuts_the_old_one_back_and_history_is_kept"
+  [[mutant.edit]]
+  from = '''if not valid.lower_inf:  # up to its start'''
+  to = '''if False:  # up to its start'''
+
+[[mutant]]
+name = "nothing-kept-after"
+file = "src/alfred/store/attributes.py"
+expect = "test_a_new_value_cuts_the_old_one_back_and_history_is_kept"
+  [[mutant.edit]]
+  from = '''if not valid.upper_inf:  # from its end'''
+  to = '''if False:  # from its end'''
+
+[[mutant]]
+name = "the-piece-before-keeps-the-start"
+file = "src/alfred/store/attributes.py"
+expect = "test_a_new_value_cuts_the_old_one_back_and_history_is_kept"
+  [[mutant.edit]]
+  from = '''bounds="()" if valid.lower_inc else "(]"'''
+  to = '''bounds="(]"'''
+
+[[mutant]]
+name = "functional-values-not-cut"
+file = "src/alfred/store/attributes.py"
+expect = "test_a_new_value_cuts_the_old_one_back_and_history_is_kept"
+  [[mutant.edit]]
+  from = '''    if functional:'''
+  to = '''    if False:'''
+
+[[mutant]]
+name = "an-empty-time-is-some-time"
+file = "src/alfred/store/attributes.py"
+expect = "test_a_value_must_be_of_its_predicates_type_and_time"
+  [[mutant.edit]]
+  from = '''time.lower == time.upper and not (time.lower_inc and time.upper_inc)'''
+  to = '''False'''
+
+[[mutant]]
+name = "true-is-a-number"
+file = "src/alfred/store/attributes.py"
+expect = "test_a_value_must_be_of_its_predicates_type_and_time"
+  [[mutant.edit]]
+  from = '''if isinstance(value, bool) or not isinstance(value, _PYTHON_TYPES[value_type]):'''
+  to = '''if not isinstance(value, _PYTHON_TYPES[value_type]):'''
+
+[[mutant]]
+name = "pieces-lose-their-evidence"
+file = "src/alfred/store/attributes.py"
+expect = "test_a_piece_written_back_keeps_its_evidence_and_label"
+  [[mutant.edit]]
+  from = '''evidence=cited, label=old.label'''
+  to = '''evidence=[], label=old.label'''
+
+[[mutant]]
+name = "pieces-lose-their-label"
+file = "src/alfred/store/attributes.py"
+expect = "test_a_piece_written_back_keeps_a_label_raised_above_its_floors"
+  [[mutant.edit]]
+  from = '''evidence=cited, label=old.label'''
+  to = '''evidence=cited'''
+
+# ---- sources and captures ---------------------------------------------------------------------
+
+[[mutant]]
+name = "a-racing-capture-without-a-savepoint"
+file = "src/alfred/store/sources.py"
+expect = "test_two_captures_racing_for_one_page_keep_it_once"
+  [[mutant.edit]]
+  from = '''with connection.begin_nested():  # a racing capture may insert it first'''
+  to = '''for _ in [None]:  # a racing capture may insert it first'''
+
+[[mutant]]
+name = "tracking-parameters-kept"
+file = "src/alfred/store/sources.py"
+expect = "test_one_page_has_one_canonical_uri"
+  [[mutant.edit]]
+  from = '''if key.lower() not in _TRACKING and not key.lower().startswith("utm_")'''
+  to = '''if key.lower() not in _TRACKING'''
+
+[[mutant]]
+name = "default-port-kept"
+file = "src/alfred/store/sources.py"
+expect = "test_one_page_has_one_canonical_uri"
+  [[mutant.edit]]
+  from = '''netloc = host if port in {None, _DEFAULT_PORTS[scheme]} else f"{host}:{port}"'''
+  to = '''netloc = host if port is None else f"{host}:{port}"'''
+
+[[mutant]]
+name = "a-recapture-never-raises-the-source"
+file = "src/alfred/store/sources.py"
+expect = "test_a_more_sensitive_capture_raises_the_source"
+  [[mutant.edit]]
+  from = '''        _raise_label(connection, found, source.label)'''
+  to = '''        found = found'''
+
+# ---- segments ------------------------------------------------------------------------------------
+
+[[mutant]]
+name = "a-joiner-may-be-cut-away"
+file = "src/alfred/store/segments.py"
+expect = "test_a_cut_must_be_of_the_text_in_order"
+  [[mutant.edit]]
+  from = '''return following != _JOINER and not unicodedata.category(following).startswith("M")'''
+  to = '''return not unicodedata.category(following).startswith("M")'''
+
+[[mutant]]
+name = "a-mark-may-be-cut-away"
+file = "src/alfred/store/segments.py"
+expect = "test_a_cut_must_be_of_the_text_in_order"
+  [[mutant.edit]]
+  from = '''return following != _JOINER and not unicodedata.category(following).startswith("M")'''
+  to = '''return following != _JOINER'''
+
+[[mutant]]
+name = "vectors-outlive-their-segments"
+file = "src/alfred/store/segments.py"
+expect = "test_cutting_again_expires_the_old_segments_and_their_vectors"
+  [[mutant.edit]]
+  from = '''connection.execute(sa.delete(embedding).where(embedding.c.segment_id.in_(expired)))'''
+  to = '''embedding.c.segment_id.in_(expired)'''
+
+# ---- search, under its ceiling ---------------------------------------------------------------
+
+[[mutant]]
+name = "nearest-ignores-the-ceiling"
+file = "src/alfred/store/search.py"
+expect = "test_search_returns_nothing_above_its_ceiling"
+  [[mutant.edit]]
+  from = '''            table.c.label <= sa.literal(ceiling, schema.LABEL),'''
+  to = '''            sa.true(),'''
+
+[[mutant]]
+name = "text-search-ignores-the-ceiling"
+file = "src/alfred/store/search.py"
+expect = "test_search_returns_nothing_above_its_ceiling"
+  [[mutant.edit]]
+  from = '''            segment.c.label <= sa.literal(ceiling, schema.LABEL),'''
+  to = '''            sa.true(),'''
+
+[[mutant]]
+name = "text-search-finds-expired-segments"
+file = "src/alfred/store/search.py"
+expect = "test_text_search_finds_only_current_segments"
+  [[mutant.edit]]
+  from = '''            segment.c.expired_at.is_(None),'''
+  to = '''            sa.true(),'''
+
+[[mutant]]
+name = "the-model-a-parameter"
+file = "src/alfred/store/search.py"
+expect = "test_each_model_gets_valid_indexes_that_search_uses"
+  [[mutant.edit]]
+  from = '''table.c.model_id == sa.literal(model.id, literal_execute=True),'''
+  to = '''table.c.model_id == model.id,'''
+
+# ---- embeddings ------------------------------------------------------------------------------
+
+[[mutant]]
+name = "an-invalid-index-kept"
+file = "src/alfred/store/embeddings.py"
+expect = "test_an_index_a_failed_build_left_invalid_is_built_again"
+  [[mutant.edit]]
+  from = '''            if valid:'''
+  to = '''            if valid is not None:'''

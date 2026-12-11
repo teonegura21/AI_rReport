@@ -4,11 +4,14 @@ from __future__ import annotations
 
 import dataclasses
 import datetime as dt
+import re
 import threading
 import time
 import typing
 from decimal import Decimal
 
+import psycopg
+import psycopg.sql
 import pytest
 import sqlalchemy as sa
 from sqlalchemy import event
@@ -24,7 +27,7 @@ from alfred.store.vocabulary import ArtifactKind, CaptureVia, SourceKind, ValueT
 
 if typing.TYPE_CHECKING:
     import uuid
-    from collections.abc import Iterator
+    from collections.abc import Iterator, Mapping
 
 PUBLIC, PERSONAL, SECRET = Label.PUBLIC, Label.PERSONAL, Label.SECRET
 NOW = dt.datetime(2026, 12, 11, 9, 30, tzinfo=dt.UTC)
@@ -310,6 +313,32 @@ def test_search_returns_nothing_above_its_ceiling(
 
 
 @pytest.mark.postgres
+def test_an_index_a_failed_build_left_invalid_is_built_again(db: sa.Engine) -> None:
+    with db.begin() as connection:
+        model = embeddings.register(connection, name="test", revision="r1", dims=3)
+    embeddings.index(db, model)
+    name = model.index_name(Embedded.SEGMENT)
+    flag = "UPDATE pg_index SET indisvalid = {} WHERE indexrelid = to_regclass(:n)"
+    with db.begin() as connection:  # what a CREATE INDEX CONCURRENTLY that failed leaves behind
+        connection.execute(sa.text(flag.format("false")), {"n": name})
+    embeddings.index(db, model)
+    with db.connect() as connection:
+        valid = connection.execute(
+            sa.text("SELECT indisvalid FROM pg_index WHERE indexrelid = to_regclass(:n)"), {"n": name}
+        ).scalar_one()
+    assert valid is True
+
+
+@pytest.mark.postgres
+def test_text_search_finds_only_current_segments(connection: sa.Connection) -> None:
+    artifact = an_artifact(connection)
+    (old,) = segments.add_segments(connection, artifact, TALK, [FIRST_CUT])
+    (new,) = segments.replace_segments(connection, artifact, TALK, [FIRST_CUT])
+    assert [hit.id for hit in search.text_search(connection, "élèves", ceiling=SECRET)] == [new]
+    assert old != new
+
+
+@pytest.mark.postgres
 def test_text_search_reads_queries_as_the_web_does(connection: sa.Connection, library: dict[str, uuid.UUID]) -> None:
     assert [hit.id for hit in search.text_search(connection, '"short-term memory"', ceiling=SECRET)] == [
         library["public"]
@@ -336,20 +365,45 @@ def test_each_model_gets_valid_indexes_that_search_uses(db: sa.Engine) -> None:
         ).all()
         assert sorted(valid) == sorted((name, True) for name in names)
 
-        sent: list[tuple[str, typing.Any]] = []
+        sent: list[tuple[str, Mapping[str, object]]] = []
 
         def keep(
             _conn: object, _cursor: object, statement: str, parameters: object, _context: object, _many: object
         ) -> None:
-            sent.append((statement, parameters))  # exactly what psycopg is given
+            sent.append((statement, typing.cast("Mapping[str, object]", parameters)))  # what psycopg is given
 
         event.listen(connection, "before_cursor_execute", keep)
         search.nearest(connection, model, Embedded.SEGMENT, [1.0, 0.0, 0.0], ceiling=PUBLIC)
         event.remove(connection, "before_cursor_execute", keep)
         connection.execute(sa.text("SET LOCAL enable_seqscan = off"))  # an empty table: make the index the plan
-        statement, parameters = sent[-1]
-        plan = "\n".join(connection.exec_driver_sql(f"EXPLAIN {statement}", parameters).scalars())
+        plan = generic_plan(connection, *sent[-1])
     assert f"Index Scan using {model.index_name(Embedded.SEGMENT)}" in plan, plan
+
+
+def generic_plan(connection: sa.Connection, statement: str, parameters: Mapping[str, object]) -> str:
+    """Return the plan a statement gets as a prepared statement's generic plan, for any values of its parameters.
+
+    psycopg prepares a statement on the server after its fifth run, and
+    Postgres may then plan it once for every value: such a plan can use a
+    partial index only if the statement itself names the index's model. A
+    plain EXPLAIN cannot show this: it plans with the values substituted.
+    """
+    order: list[str] = []
+
+    def numbered(placeholder: re.Match[str]) -> str:
+        if placeholder[1] not in order:
+            order.append(placeholder[1])
+        return f"${order.index(placeholder[1]) + 1}"
+
+    prepared = re.sub(r"%\((\w+)\)s", numbered, statement)
+    raw = connection.connection.driver_connection
+    assert isinstance(raw, psycopg.Connection)
+    driver = typing.cast("psycopg.Connection[tuple[object, ...]]", raw)  # psycopg's rows: tuples, by default
+    values = ", ".join(psycopg.sql.Literal(parameters[name]).as_string(driver) for name in order)
+    driver.execute(f"PREPARE nearest_plan AS {prepared}".encode())
+    driver.execute(b"SET LOCAL plan_cache_mode = force_generic_plan")
+    lines = driver.execute(f"EXPLAIN EXECUTE nearest_plan({values})".encode()).fetchall()
+    return "\n".join(str(line[0]) for line in lines)
 
 
 # ---- attributes --------------------------------------------------------------------------------
@@ -446,6 +500,22 @@ def test_a_piece_written_back_keeps_its_evidence_and_label(connection: sa.Connec
 
 
 @pytest.mark.postgres
+def test_a_piece_written_back_keeps_a_label_raised_above_its_floors(connection: sa.Connection) -> None:
+    user = the_user(connection)
+    employer = a_predicate(connection, "user.employer", functional=True)
+    acme = attributes.state(
+        connection, subject_id=user, predicate=employer, value="Acme", valid=Range(year(2020), None)
+    )
+    attribute = schema.attribute
+    connection.execute(sa.update(attribute).where(attribute.c.id == acme).values(label=SECRET))  # the user said so
+    attributes.state(connection, subject_id=user, predicate=employer, value="Beta", valid=Range(year(2023), None))
+    piece = connection.execute(
+        sa.select(attribute.c.label).where(attribute.c.value_text == "Acme", attribute.c.expired_at.is_(None))
+    ).scalar_one()
+    assert piece is SECRET
+
+
+@pytest.mark.postgres
 def test_a_predicate_that_is_not_functional_holds_many_values(connection: sa.Connection) -> None:
     user = the_user(connection)
     hobby = a_predicate(connection, "user.hobby", functional=False)
@@ -461,6 +531,15 @@ def test_a_value_must_be_of_its_predicates_type_and_time(connection: sa.Connecti
     note = a_predicate(connection, "user.note", functional=False)
     with pytest.raises(TypeError, match="takes a text value, not float"):
         attributes.state(connection, subject_id=user, predicate=note, value=3.0, valid=Range(year(2020), None))
+    connection.execute(
+        sa.insert(schema.predicate).values(
+            name="user.height", value_type=ValueType.NUMBER, functional=True, description="For tests."
+        )
+    )
+    with pytest.raises(TypeError, match="takes a number value, not bool"):  # bool is an int to Python, not here
+        attributes.state(
+            connection, subject_id=user, predicate="user.height", value=True, valid=Range(year(2020), None)
+        )
     with pytest.raises(LookupError, match="no predicate is called"):
         attributes.state(
             connection, subject_id=user, predicate="user.nothing", value="x", valid=Range(year(2020), None)
