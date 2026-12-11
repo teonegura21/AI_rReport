@@ -12,6 +12,9 @@ alternatives rejected.
 | [A004](A004-hybrid-compute-and-privacy-locks.md) | Hybrid compute, behind four privacy locks and default-deny egress | ADR-0017 |
 | [A005](A005-verified-citations.md) | Citations verified by code and by an entailment model, anchored by W3C selectors | ADR-0006, ADR-0009 |
 | [A006](A006-dbos-and-the-call-memo.md) | DBOS durable workflows, and the per-run call memo | ADR-0004; keeps ADR-0020 |
+| [A016](A016-uuidv7-ids.md) | Row ids are UUIDv7, made by Alfred before the row is written | — |
+| [A017](A017-labels-in-the-database.md) | The database keeps the sensitivity labels: they only rise, and rises flow on | — |
+| [A018](A018-dependency-cooldown.md) | A two-week cooldown on every dependency | — |
 
 To be written as their phases decide them, from the plan's §17:
 - A007, capabilities by role and approvals;
@@ -23,6 +26,8 @@ To be written as their phases decide them, from the plan's §17:
 - A013, serving;
 - A014, the gateway and supply-chain pinning;
 - A015, Hermes Agent as a source of ideas.
+
+A016 onwards are decisions the plan did not foresee, numbered as they are made.
 
 ## rReport's decisions
 

@@ -16,9 +16,11 @@ A personal cognitive OS, for one person on their own machine.
   the citations, and nothing private leaves the box.
 
 The design is [docs/plan.md](docs/plan.md); where each phase stands is
-[docs/roadmap.md](docs/roadmap.md). **A1, the remake, is done**: the structure,
-the trust layer from Python, the skeletons and their CI. The rest arrives phase
-by phase.
+[docs/roadmap.md](docs/roadmap.md). **A1 and A2 are done**: the structure, the
+trust layer from Python, the skeletons and their CI (A1); and the storage (A2):
+Postgres with the plan's tables and sensitivity labels the database itself
+keeps, the content-addressed vault, the repositories, and backups with a
+restore drill that proves them. The rest arrives phase by phase.
 
 ## The repository
 
@@ -28,7 +30,9 @@ by phase.
 | `native/` | The trust layer, in C++23: text made comparable, transcripts, votes, and **grounding**, the checks of cited prose. It reaches Python through nanobind (`native/python/`) as the `alfred-native` wheel |
 | `web/` | The cockpit, a PWA (React, TypeScript) |
 | `ios/` | Capture from the iPhone: the "Send to Alfred" Shortcut |
-| `docs/` | The plan, the roadmap, the decisions (`docs/adr/`), the telemetry audit, and rReport's archive |
+| `config/` | `alfred.toml`: every setting, as the code defaults it |
+| `deploy/` | How the box runs Alfred: Postgres in Docker Compose, and the systemd timers of the backups and their drill |
+| `docs/` | The plan, the roadmap, the decisions (`docs/adr/`), the runbooks (`docs/runbooks/`), the telemetry audit, and rReport's archive |
 
 ## Building
 
@@ -66,6 +70,14 @@ Mutation testing puts each rule's bug back and checks that a test catches it
     uv run lint-imports
     uv run --directory alfred pytest
     uv run --directory native pytest
+
+The tests that need Postgres run with `--postgres`: a server of version 16 or
+later with pgvector 1.0, reached through Alfred's own settings, as a user who
+may create databases and the `vector` extension. The backup tests also need
+the server's client tools (`pg_dump` of its major version) and restic:
+
+    ALFRED_DATABASE__USER=postgres ALFRED_DATABASE__NAME=postgres \
+      uv run --directory alfred pytest --postgres
 
 **The cockpit (`web/`):**
 

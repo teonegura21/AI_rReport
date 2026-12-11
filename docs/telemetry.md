@@ -21,6 +21,9 @@ egress proxy will check the documented claims against logged traffic.
 | alfred-native: rReport's C++, utf8proc, BLAKE3, OpenSSL's libcrypto, nlohmann_json, jsoncons | No. These are libraries without network code; libcrypto is used for hashing. | read |
 | nanobind (inside the extension) | No. | read |
 | React and React DOM (the cockpit) | No. | documentation |
+| SQLAlchemy, Alembic and its Mako, greenlet, psycopg (with the libpq and OpenSSL its binary wheel bundles), pgvector's Python types (A2) | No. They connect to the database they are given, and nowhere else: no module opens a URL or a socket of its own (A2 searched their sources for `urlopen`, `http.client`, `requests`, `httpx`, `socket.create_connection` and the usual telemetry names; the one hit is an example in a docstring). | read |
+| Postgres 18 and pgvector 1.0, in `pgvector/pgvector:1.0.0-pg18-trixie` (A2) | No. pgvector's C sources call no network function; the server speaks only to its clients. | read (pgvector), documentation (Postgres) |
+| restic (A2) | Nothing but the backups, to the repository it is given: encrypted before they leave. | documentation |
 
 ## In development and CI
 
@@ -41,3 +44,8 @@ egress proxy will check the documented claims against logged traffic.
   GitHub, at pinned tags (`native/cmake/RrDependencies.cmake`).
 - **CI** installs uv from PyPI (`pipx install uv==0.11.32`), and Node through
   `actions/setup-node`, at the version in `web/.nvmrc`.
+- **The Postgres image** comes from Docker Hub, pinned by digest
+  (`deploy/compose/postgres.yml`); its client tools for the backups, on the box
+  and in CI, from Postgres's own apt repository, and restic from Ubuntu's.
+- **The cooldown** (ADR-A018): no Python package resolves to a file uploaded
+  after `exclude-newer` in the root `pyproject.toml`.
