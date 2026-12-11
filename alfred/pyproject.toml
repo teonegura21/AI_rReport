@@ -6,7 +6,16 @@ name = "alfred"
 version = "0.1.0"
 description = "A personal cognitive OS: capture, understand, remember, research, brief, converse."
 requires-python = ">=3.13"
-dependencies = ["alfred-native"]
+dependencies = [
+    "alfred-native",
+    # Postgres: migrations (Alembic, hand-written SQL), queries (SQLAlchemy Core,
+    # async through greenlet), one driver (psycopg 3, which DBOS uses too), and
+    # pgvector's types.
+    "alembic==1.20.1",
+    "pgvector==0.5.1",
+    "psycopg[binary]==3.3.9",
+    "sqlalchemy[asyncio]==2.1.9",
+]
 # PyPI refuses this classifier: the package can never be uploaded by mistake.
 classifiers = ["Private :: Do Not Upload"]
 

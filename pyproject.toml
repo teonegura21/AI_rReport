@@ -12,10 +12,18 @@
 [tool.uv.workspace]
 members = ["alfred", "native"]
 
+[tool.uv]
+# The cooldown: nothing resolves to a file uploaded after this moment, direct
+# dependency or transitive. A poisoned release (LiteLLM's, twice in 2026) is
+# usually caught and yanked within days, so every version Alfred runs has been
+# public for two weeks at least. Moved forward deliberately, in the
+# maintenance window, never past two weeks before the day it is moved.
+exclude-newer = "2026-11-27T00:00:00Z"
+
 [dependency-groups]
 # pytest and hypothesis are pinned again in native/pyproject.toml: keep them equal.
 dev = [
-    "hypothesis==6.170.35",
+    "hypothesis==6.170.17",
     "import-linter==2.17",
     "pyright==1.1.414",
     "pytest==9.2.0",
